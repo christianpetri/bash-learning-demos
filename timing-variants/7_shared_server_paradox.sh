@@ -33,14 +33,18 @@ echo "Simulating 5 test runs with queue delays (0–60 ms per run):"
 declare -a times
 for (( i = 1; i <= 5; i++ )); do
     queue_delay=$(( RANDOM % 60 ))  # 0–59 ms of queue wait
+    jitter=$(( RANDOM % 50 ))       # 0–49 ms of additional jitter
+    printf -v queue_sleep '0.%03d' "$queue_delay"
+    printf -v jitter_sleep '0.%03d' "$jitter"
     now_ms; t0=$REPLY
-    sleep 0.1                        # 100 ms of actual work
-    # Simulate: (( RANDOM % 50 )) more ms of random jitter (CPU steal, GC, etc.)
-    sleep 0.$(( RANDOM % 50 ))
+    sleep "$queue_sleep" || exit 1
+    sleep 0.1 || exit 1              # 100 ms of actual work
+    sleep "$jitter_sleep" || exit 1
     now_ms; t1=$REPLY
     elapsed=$(( t1 - t0 ))
     times[i]=$elapsed
-    printf '  run %d: %3d ms (actual work ~100 ms + queue %2d ms + jitter)\n' "$i" "$elapsed" "$queue_delay"
+    printf '  run %d: %3d ms (work ~100 ms + queue %2d ms + jitter %2d ms)\n' \
+        "$i" "$elapsed" "$queue_delay" "$jitter"
 done
 
 section "2b. Stats: min, median, mean, max"
@@ -88,9 +92,10 @@ done
 mapfile -t full_sorted < <(printf '%s\n' "${full_times[@]}" | sort -n)
 full_min=${full_sorted[0]}
 full_max=${full_sorted[-1]}
-full_median=${full_sorted[$(( 10 / 2 ))]}
+full_middle_sum=$(( full_sorted[4] + full_sorted[5] ))
+printf -v full_median '%d.%d' "$(( full_middle_sum / 2 ))" "$(( full_middle_sum % 2 * 5 ))"
 full_mean=$(( ($(printf '+%s' "${full_times[@]}")) / 10 ))
-printf '\nmin %3d ms  median %3d ms  mean %3d ms  max %3d ms  spread %d ms (%.1fx variance)\n' \
+printf '\nmin %3d ms  median %5s ms  mean %3d ms  max %3d ms  spread %d ms (%.1fx variance)\n' \
     "$full_min" "$full_median" "$full_mean" "$full_max" $(( full_max - full_min )) \
     "$(awk "BEGIN { printf \"%.1f\", $full_max / $full_min }")"
 

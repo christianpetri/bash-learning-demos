@@ -9,7 +9,7 @@ REFERENCE="reference-large.xml"
 
 # Create temporary variants on-the-fly
 TEMP_DIR=$(mktemp -d)
-trap "rm -rf $TEMP_DIR" EXIT
+trap 'rm -rf "$TEMP_DIR"' EXIT
 
 # VARIANT 1: Blocks ADDED (extra approvals section)
 cat > "$TEMP_DIR/added.xml" << 'EOF'

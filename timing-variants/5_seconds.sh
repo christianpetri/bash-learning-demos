@@ -25,7 +25,8 @@ echo ""
 echo "--- limit 2: error depends on timing luck (second boundary) ---"
 echo "If you start near a boundary, the error gets worse:"
 # Wait until the next second boundary
-while (( SECONDS == SECONDS )); do :; done
+start=$SECONDS
+while (( SECONDS == start )); do sleep 0.01; done
 start=$SECONDS
 echo "  starting at second $start"
 sleep 0.3
