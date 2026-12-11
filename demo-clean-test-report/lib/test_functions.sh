@@ -78,48 +78,94 @@ f_report() {
 # Display-only: control characters would break the human report layout.
 f_clean() { local v=${1//[$'\t\r\n']/ }; printf '%s' "$v"; }
 
-# Format TSV file with aligned columns using column command
+# Format TSV file with aligned columns without requiring column(1).
 f_format_tsv() {
-    column -t -s $'\t' "$1"
+    local file=$1 line field i
+    local -a widths=(7 4 6 8) fields=()
+    if ! tsv_read "$file"; then
+        echo "invalid TSV $file: $TSV_ERROR" >&2
+        return 1
+    fi
+    for line in "${TSV_LINES[@]}"; do
+        tsv_split "$line"
+        for i in 0 1 2 3; do
+            field=$(f_clean "${TSV_FIELDS[$i]}")
+            (( ${#field} > widths[i] )) && widths[i]=${#field}
+        done
+    done
+    printf '%-*s  %-*s  %-*s  %s\n' \
+        "${widths[0]}" version "${widths[1]}" test "${widths[2]}" status artifact
+    for line in "${TSV_LINES[@]}"; do
+        tsv_split "$line"
+        fields=()
+        for i in 0 1 2 3; do fields+=("$(f_clean "${TSV_FIELDS[$i]}")"); done
+        printf '%-*s  %-*s  %-*s  %s\n' \
+            "${widths[0]}" "${fields[0]}" "${widths[1]}" "${fields[1]}" \
+            "${widths[2]}" "${fields[2]}" "${fields[3]}"
+    done
+}
+
+f_validate_results() {
+    local version=$1 file=$2 line status artifact
+    local diff_name="report_diff_${baseline_version}_to_${version}.txt"
+    RESULT_STATUS=passed
+    RESULT_ARTIFACT=""
+    if ! tsv_read "$file"; then
+        echo "invalid results for $version: $TSV_ERROR" >&2
+        return 1
+    fi
+    if (( ${#TSV_LINES[@]} == 0 )); then
+        echo "invalid results for $version: no tests" >&2
+        return 1
+    fi
+    for line in "${TSV_LINES[@]}"; do
+        tsv_split "$line"
+        status=${TSV_FIELDS[2]}
+        artifact=${TSV_FIELDS[3]}
+        if [[ ${TSV_FIELDS[0]} != "$version" || -z ${TSV_FIELDS[1]} ]]; then
+            echo "invalid results for $version: incorrect version or empty test name" >&2
+            return 1
+        fi
+        case "$status" in
+            pass)
+                if [[ -n $artifact ]]; then
+                    echo "invalid results for $version: passing test has an artifact" >&2
+                    return 1
+                fi
+                ;;
+            fail)
+                if [[ $artifact != "$diff_name" || ! -f $RUN_DIR/$diff_name ]]; then
+                    echo "invalid results for $version: missing diff report" >&2
+                    return 1
+                fi
+                RESULT_STATUS=failed
+                RESULT_ARTIFACT="${RUN_DIR#"$BASE_DIR"/}/$diff_name"
+                ;;
+            *)
+                echo "invalid results for $version: unknown status '$status'" >&2
+                return 1
+                ;;
+        esac
+    done
 }
 
 # Generates final report and summary from all per-version TSVs.
 # All report generation happens on the host (locally), not in the container.
 f_print_report() {
-    local version vstatus vartifact width report="" rows=()
-    local vpassed=0 vfailed=0
+    local version vstatus vartifact width report="" rows=() valid_versions=()
+    local vpassed=0 vfailed=0 report_error=0
     local summary_tmp="$RUN_DIR/data/summary.tsv.tmp"
-
-    # Create global summary atomically (write to temp, then move)
-    {
-        tsv_header
-        for version in "${VERSIONS[@]}"; do
-            if [[ -f $RUN_DIR/data/$version.tsv ]]; then
-                tail -n +2 "$RUN_DIR/data/$version.tsv"
-            fi
-        done
-    } > "$summary_tmp"
-    mv "$summary_tmp" "$RUN_DIR/data/summary.tsv" || return 2
 
     # Build version status lines
     for version in "${VERSIONS[@]}"; do
-        if [[ ! -f $RUN_DIR/data/$version.tsv ]]; then
+        if ! f_validate_results "$version" "$RUN_DIR/data/$version.tsv"; then
             vstatus=error
             vartifact=""
+            report_error=1
         else
-            # Determine version status: check if any test failed
-            vstatus=passed
-            if grep -qE $'\tfail(\t|$)' "$RUN_DIR/data/$version.tsv"; then
-                vstatus=failed
-                # Find the diff file for this version (new naming: baseline_to_version.txt)
-                vartifact=$(find "$RUN_DIR" -name "report_diff_*_to_${version}.txt" -print -quit 2>/dev/null)
-                vartifact=${vartifact##*/}
-                if [[ -n $vartifact ]]; then
-                    vartifact="${RUN_DIR#"$BASE_DIR"/}/$vartifact"
-                fi
-            else
-                vartifact=""
-            fi
+            vstatus=$RESULT_STATUS
+            vartifact=$RESULT_ARTIFACT
+            valid_versions+=("$version")
         fi
         case $vstatus in
             passed) vpassed=$((vpassed + 1)) ;;
@@ -127,6 +173,14 @@ f_print_report() {
         esac
         rows+=("$version"$'\t'"$vstatus"$'\t'"$vartifact")
     done
+
+    {
+        tsv_header || return 2
+        for version in "${valid_versions[@]}"; do
+            tail -n +2 "$RUN_DIR/data/$version.tsv" || return 2
+        done
+    } > "$summary_tmp" || return 2
+    mv "$summary_tmp" "$RUN_DIR/data/summary.tsv" || return 2
 
     # Format final report
     width=7
@@ -148,15 +202,16 @@ f_print_report() {
     report+=$'\n'"  report_diff_*  Unified diffs for failed tests"
     
     # Write report atomically to avoid corruption if read mid-write
-    printf '%s\n' "$report" > "$RUN_DIR/report.txt.tmp"
+    printf '%s\n' "$report" > "$RUN_DIR/report.txt.tmp" || return 2
     mv "$RUN_DIR/report.txt.tmp" "$RUN_DIR/report.txt" || return 2
-    printf '%s\n' "$report"
+    printf '%s\n' "$report" || return 2
 
     # TeamCity only: show the result as the build status text.
     if [[ -n "${TEAMCITY_VERSION:-}" ]]; then
         echo "##teamcity[buildStatus text='$vpassed passed, $vfailed failed']"
     fi
 
+    (( report_error )) && return 2
     (( vfailed > 0 )) && return 1
     return 0
 }

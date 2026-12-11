@@ -8,7 +8,7 @@ Simple pattern for testing XML queue processing with version-aware regression de
 Container (this folder):
   run_testcases.sh runs inside container
   ↓
-  Cleans /results/* (fresh start for each upgrade)
+  Removes prior generated artifacts from its dedicated results directory
   ↓
   Writes to /results/data/<version>.tsv
   Writes to /results/report_diff_*.txt
@@ -25,24 +25,19 @@ Host script (run_tests.sh):
 ```
 
 **Key Design:** 
-- Container always cleans `/results` at start (rm -rf /results/*)
+- The runner removes known generated files from its dedicated results directory.
+- A nonempty directory without the `.testcase-results` marker is refused.
 - Only the LATEST version's results exist in the container at any time
 - Host's `f_report` extracts them immediately via `docker cp`
 - This keeps container filesystem lightweight and predictable
-- After extraction, container's `/results` is empty (temporary container)
-
-**Note on demo folder:**
-- `container/results/` shows what `run_testcases.sh` actually produces:
-  - `data/<version>.tsv` - raw test results (always)
-  - `report_diff_*.txt` - failure diffs (only if tests fail)
-  - `.gitkeep` - preserves folder structure
-- The host's `f_print_report()` creates `report.txt` and `summary.tsv` (not in container/)
-- **Important:** This is a frozen example. In production, `container/results/` would not persist; 
-  each `docker run` starts fresh and cleans `/results` at the beginning.
+- The latest results remain in the container until the next run.
 
 ## Understanding Container Output: container/results/
 
-This directory contains **example output files** to illustrate what `run_testcases.sh` produces.
+Standalone runs default to `container/results/`, relative to the script rather
+than the caller's working directory. Set `CONTAINER_RESULTS` to use another
+dedicated directory. An unowned nonempty directory is rejected; unrelated files
+inside an owned directory are preserved.
 
 **Inside the container**, the script writes to `/results/`:
 - `/results/data/<version>.tsv` — test results (one row per test)
@@ -56,15 +51,13 @@ docker cp container_name:/results/report_diff_*.txt     → results/run_TIMESTAM
 docker cp container_name:/results/debug/processed_xmls_<version>.tar.gz → results/run_TIMESTAMP/debug/
 ```
 
-After extraction, the container's `/results` directory is empty (ready for the next version).
+After extraction, the container's results remain until the next version runs.
 
 **Why is container/results/ in git?**
-- Shows what the container produces (documentation by example)
-- Makes the demo runnable without Docker (can inspect example outputs directly)
-- Helps developers understand the expected format
+- Its `.gitkeep` preserves the default standalone output directory.
 
 **When implementing with real Docker:**
-- Ignore `container/results/` — it's only for the demo
+- Set `CONTAINER_RESULTS` to the dedicated output directory in the container.
 - In your CI/CD, the host's `f_report()` extracts the container's `/results` files
 - Those extracted files go to your host's `results/run_TIMESTAMP/` directory
 
@@ -78,9 +71,9 @@ After extraction, the container's `/results` directory is empty (ready for the n
 ```
 1. POST raw_data (input.xml) to app
 2. App creates structured XML output
-3. Compare output vs baseline (reference.xml or reference_broken.xml)
-4. No diff → ✅ PASS
-5. Has diff → ❌ FAIL (regression detected)
+3. Compare output vs the fixed baseline (reference.xml)
+4. No diff → PASS
+5. Has diff → FAIL (regression detected)
 ```
 
 ## Files per Test Case
@@ -91,46 +84,25 @@ Each test case has these files:
 |------|---------|
 | **input.xml** | Raw, unstructured data from database (what you POST) |
 | **reference.xml** | Baseline structured output — what should happen |
-| **reference_broken.xml** | (Optional) Broken baseline — simulates regression in certain versions |
-| **reference_output.xml** | What the app actually produces (for documentation) |
+| **reference_broken.xml** | (Optional) Simulated broken processed output |
+| **reference_output.xml** | Simulated passing processed output |
 
 ## Version-Aware Test Logic
 
 Tests can pass or fail depending on the app version being tested:
 
-```bash
-# In run_testcases.sh
-case "$test_name" in
-    Test_Success)
-        # Always passes: use good reference
-        reference_to_use="reference.xml"
-        ;;
-    Test_1.2.4_Regression)
-        # Fails only in v1.2.4: use broken reference for that version
-        if [[ "$version" == *"1.2.4"* ]]; then
-            reference_to_use="reference_broken.xml"  # Tax calculation bug
-        else
-            reference_to_use="reference.xml"
-        fi
-        ;;
-    Test_1.2.5_Fixed)
-        # Fixed in v1.2.5: use broken reference for earlier versions
-        if [[ "$version" == *"1.2.5"* ]]; then
-            reference_to_use="reference.xml"         # Fixed
-        else
-            reference_to_use="reference_broken.xml"  # Still broken
-        fi
-        ;;
-esac
-```
+The runner always compares `reference.xml` as the baseline. It selects
+`reference_broken.xml` as the simulated processed output for the regression
+in 1.2.4 and for the fixed test from 1.2.3 up to 1.2.5. Otherwise it selects
+`reference_output.xml`. Version suffixes do not affect these comparisons.
 
 ## Test Cases in This Demo
 
 | Test | 1.2.3 | 1.2.4 | 1.2.5 | Demonstrates |
 |------|-------|-------|-------|--------------|
-| **Test_Success** | ✅ | ✅ | ✅ | Reliable baseline test |
-| **Test_1.2.4_Regression** | ✅ | ❌ | ✅ | Regression introduced then fixed |
-| **Test_1.2.5_Fixed** | ❌ | ❌ | ✅ | Multi-version bug fix |
+| **Test_Success** | Pass | Pass | Pass | Reliable baseline test |
+| **Test_1.2.4_Regression** | Pass | Fail | Pass | Regression introduced then fixed |
+| **Test_1.2.5_Fixed** | Fail | Fail | Pass | Multi-version bug fix |
 
 ## Flow
 
@@ -143,9 +115,9 @@ Raw DB Data (input.xml)
   ↓
   Output XML
   ↓
-  Compare against reference.xml (or reference_broken.xml)
+  Compare against reference.xml
   ↓
-  Match? ✅ PASS | Diff? ❌ FAIL (shows what should vs actually happened)
+  Match? PASS | Diff? FAIL (shows what should vs actually happened)
 ```
 
 ## Output
@@ -168,7 +140,7 @@ The container's `run_testcases.sh` generates these in `/results`:
 
 ```bash
 # Run all test cases (generates TSV + diffs in /results)
-bash /opt/run_testcases.sh 1.2.5-release /results
+CONTAINER_RESULTS=/results bash /opt/run_testcases.sh 1.2.5-release
 
 # Check results (inside container)
 cat /results/data/1.2.5-release.tsv                     # Summary (always)
@@ -204,7 +176,7 @@ cp testcases/Test_YourName/reference_output.xml \
    testcases/Test_YourName/reference.xml
 
 # 4. (Optional) If this test should fail in certain versions,
-#    create a broken reference:
+#    create a broken simulated output:
 cat > testcases/Test_YourName/reference_broken.xml << 'EOF'
 <?xml version="1.0"?>
 <broken_output>
@@ -213,7 +185,7 @@ cat > testcases/Test_YourName/reference_broken.xml << 'EOF'
 EOF
 ```
 
-Then update `run_testcases.sh` to decide which reference to use based on version.
+Then update `run_testcases.sh` to select the simulated output based on version.
 
 That's it. The test runner will find them automatically.
 

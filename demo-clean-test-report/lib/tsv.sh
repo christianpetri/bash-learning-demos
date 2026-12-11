@@ -56,6 +56,7 @@ tsv_read() {
     header="${TSV_COLUMNS[*]}"
 
     if [[ ! -f $file ]]; then TSV_ERROR="missing file"; return 1; fi
+    if [[ ! -r $file ]]; then TSV_ERROR="unreadable file"; return 1; fi
     if [[ ! -s $file ]]; then TSV_ERROR="empty file"; return 1; fi
     if [[ -n $(tail -c1 "$file") ]]; then TSV_ERROR="no newline at end of file"; return 1; fi
 

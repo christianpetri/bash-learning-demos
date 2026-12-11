@@ -72,7 +72,7 @@ VALUES CHANGED (- then +)
 │       └── processed-large.xml
 ├── demo-clean-test-report/
 │   ├── run_tests.sh                Run this
-│   ├── expected-report.txt          Reference output
+│   ├── examples/                    Structured result examples
 │   ├── container/                  Test executor
 │   ├── lib/                         Test functions
 │   └── results/                     Generated at runtime
@@ -110,10 +110,10 @@ cat README.md
 - Lines added (`+` only) = unexpected feature
 - Lines changed (`-` then `+`) = calculation error
 
-## Pure Bash, Minimal Dependencies
+## Dependencies
 
-All scripts use standard bash and coreutils.
-Works in minimal containers (tested on Red Hat UBI9).
+The reporting demo requires Bash, GNU coreutils, diffutils, GNU tar, and gzip.
+See each module's README for its requirements.
 
 ## Questions?
 

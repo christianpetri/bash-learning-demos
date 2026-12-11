@@ -52,8 +52,8 @@ BASELINE: <baseline_version>  →  ACTUAL: <version_under_test>
 - Stay within the marked `TEST` … `END` block when analyzing a single test.
 
 ## File Locations
-- Baseline fixtures: `container/testcases/*/reference.xml` and `container/testcases/*/reference_broken.xml`
-- Reference documentation: `container/testcases/*/reference_output.xml`
+- Baseline fixtures: `container/testcases/*/reference.xml`
+- Simulated processed output: `container/testcases/*/reference_output.xml` or `reference_broken.xml`
 - Test inputs: `container/testcases/*/input.xml`
 - Generated reports: `results/run_TIMESTAMP/report_diff_*.txt`
 - Per-version results (TSV): `results/run_TIMESTAMP/data/<version>.tsv`

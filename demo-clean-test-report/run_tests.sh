@@ -17,7 +17,7 @@ BASE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$BASE_DIR" || exit 2
 RESULTS_DIR="$BASE_DIR/results"
 export BASE_DIR RESULTS_DIR
-CONTAINER_DIR=$(mktemp -d)   # simulates the container filesystem
+CONTAINER_DIR=$(mktemp -d) || { echo "failed to create container directory" >&2; exit 2; }
 trap 'rm -rf "$CONTAINER_DIR"' EXIT
 
 # shellcheck source=lib/test_functions.sh
@@ -49,7 +49,7 @@ fi
 
 # Versions end up in file names; reject anything unexpected.
 for version in "${VERSIONS[@]}"; do
-    if [[ ! $version =~ ^[A-Za-z0-9._\-]+$ ]]; then
+    if [[ ! $version =~ ^[0-9]+(\.[0-9]+)+(-[A-Za-z0-9._-]+)?$ ]]; then
         echo "invalid version: '$version'" >&2
         exit 2
     fi
@@ -57,17 +57,25 @@ done
 
 # Determine run folder: on TeamCity use current results/, on local use timestamped folder
 if [[ -n "${TEAMCITY_BUILD_ID:-}" ]]; then
-    # TeamCity: use results/ directly (CI cleans workspace between builds)
-    # Clean before creating to avoid race condition
-    rm -rf "${RESULTS_DIR:?}"/*
+    # TeamCity: retain unrelated files and remove only known generated artifacts.
     RUN_DIR="$RESULTS_DIR"
-    mkdir -p "$RUN_DIR/data" "$RUN_DIR/debug"
+    mkdir -p "$RUN_DIR/data" "$RUN_DIR/debug" || exit 2
+    if [[ -L $RUN_DIR/data || -L $RUN_DIR/debug ]]; then
+        echo "refusing symlinked results subdirectory: $RUN_DIR" >&2
+        exit 2
+    fi
+    shopt -s nullglob
+    for old_file in "$RUN_DIR"/data/*.tsv "$RUN_DIR"/debug/processed_xmls_*.tar.gz \
+        "$RUN_DIR"/report_diff_*.txt "$RUN_DIR"/report.txt; do
+        [[ -e $old_file ]] || continue
+        rm -- "$old_file" || exit 2
+    done
+    shopt -u nullglob
 else
-    # Local: archive old runs with timestamp (1-second granularity)
-    # TODO: consider using mktemp -d for better uniqueness if same-second reruns are common
-    TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-    RUN_DIR="$RESULTS_DIR/run_$TIMESTAMP"
-    mkdir -p "$RUN_DIR/data" "$RUN_DIR/debug"
+    mkdir -p "$RESULTS_DIR" || exit 2
+    TIMESTAMP=$(date +%Y%m%d_%H%M%S) || exit 2
+    RUN_DIR=$(mktemp -d "$RESULTS_DIR/run_${TIMESTAMP}_XXXXXX") || exit 2
+    mkdir -p "$RUN_DIR/data" "$RUN_DIR/debug" || exit 2
 fi
 
 export RUN_DIR

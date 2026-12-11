@@ -1,14 +1,15 @@
 # demo-clean-test-report
 
-Production-ready demo of a clean, copy-pasteable test report for bash upgrade/functional tests
-that test XML queue processing (POST XML to a queue, get processed XML back, diff against references).
+A Bash demonstration of clean, copy-pasteable reports for XML processing tests.
+It simulates application upgrades and processed XML; it does not contact a queue
+or start a container.
 
 **This demo shows:**
-- ✅ Clean final report (no timing noise, no step logs cluttering output)
-- ✅ Realistic version progression (regressions introduced, then fixed)
-- ✅ Artifact management (large diffs in separate files, not in the main report)
-- ✅ TSV summary (structured data for parsing/analysis)
-- ✅ Version-aware test logic (same test can pass/fail in different versions)
+- A concise final report without per-step timing output
+- Simulated regressions and fixes across versions
+- Separate diff and XML archive artifacts
+- A structured TSV summary
+- Version-aware test results
 
 ## Why no timing wrappers?
 
@@ -25,8 +26,8 @@ One line per version, aligned columns, fixed vocabulary, artifact path only when
 
 ```
 version        status  report
-1.2.3-release  failed  results/run_20261211_190610/report_diff_1.2.0_to_1.2.3-release.txt
-1.2.4-release  failed  results/run_20261211_190610/report_diff_1.2.0_to_1.2.4-release.txt
+1.2.3-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.0_to_1.2.3-release.txt
+1.2.4-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.0_to_1.2.4-release.txt
 1.2.5-release  passed
 
 Summary: 1 passed, 2 failed
@@ -36,7 +37,7 @@ Summary: 1 passed, 2 failed
 - `passed`: all tests passed | `failed`: at least one test failed | `error`: harness problem
 - The summary counts **versions**. Per-test results are in `results/run_TIMESTAMP/data/summary.tsv` (one row per test).
 - Failing tests and their diffs are listed in `report_diff_<version>.txt`.
-- **Plain text, no colour, no timestamps** — paste it straight into a chat, ticket or mail.
+- **Plain text, no colour or per-step timing lines** — paste it into a chat, ticket or mail.
 
 ## Principles
 
@@ -45,8 +46,8 @@ Summary: 1 passed, 2 failed
 
 2. **Large diffs stay as separate files.** Only failing versions get a `report_diff_<version>.txt`
    file containing the diffs. The main report shows the relative path to that file.
-   Processed XMLs are archived separately in `debug/` (the demo archives its
-   `reference_output.xml` fixtures as simulated processed outputs).
+   Processed XMLs are archived separately in `debug/` (the demo archives the
+   selected simulated output fixture for each test).
 
 3. **TSV summary for structured analysis.** `results/run_TIMESTAMP/data/summary.tsv` has columns
    `version test status artifact` (no timing columns). TSV escaping handles all
@@ -62,19 +63,25 @@ Summary: 1 passed, 2 failed
 
 | Test | 1.2.3 | 1.2.4 | 1.2.5 |
 |------|-------|-------|-------|
-| Test_Success | ✅ | ✅ | ✅ |
-| Test_1.2.4_Regression | ✅ | ❌ | ✅ |
-| Test_1.2.5_Fixed | ❌ | ❌ | ✅ |
+| Test_Success | Pass | Pass | Pass |
+| Test_1.2.4_Regression | Pass | Fail | Pass |
+| Test_1.2.5_Fixed | Fail | Fail | Pass |
 
-This is a **realistic demo** of real app versioning: bugs introduced, regressions found, fixes applied.
+These fixtures simulate a regression and a subsequent fix.
 
 ## Run
+
+Requires Bash, GNU coreutils, diffutils (`diff`), GNU tar and gzip. A plain
+Bash + coreutils image is insufficient for unified diffs and `.tar.gz` archives.
+`column` is not required.
 
 ```bash
 ./run_tests.sh
 ```
 
 Defaults to testing versions 1.2.3-release, 1.2.4-release, 1.2.5-release.
+Versions use dotted numeric components; an optional suffix such as `-release`
+or `-snapshot` does not affect the demo's version comparisons.
 
 ```bash
 # Test specific versions
@@ -92,7 +99,7 @@ Defaults to testing versions 1.2.3-release, 1.2.4-release, 1.2.5-release.
 When you run `./run_tests.sh`, output is saved to a timestamped directory:
 
 ```
-results/run_YYYYMMDD_HHMMSS/
+results/run_YYYYMMDD_HHMMSS_XXXXXX/
 ├── report.txt                     # The final clean report (primary artifact)
 ├── report_diff_*.txt              # Unified diffs (only if tests failed)
 ├── debug/
@@ -104,11 +111,11 @@ results/run_YYYYMMDD_HHMMSS/
     └── 1.2.5-release.tsv
 ```
 
-**Example report.txt:**
+**Example report excerpt:**
 ```
 version        status  report
-1.2.3-release  failed  results/run_20261211_190610/report_diff_1.2.0_to_1.2.3-release.txt
-1.2.4-release  failed  results/run_20261211_190610/report_diff_1.2.0_to_1.2.4-release.txt
+1.2.3-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.0_to_1.2.3-release.txt
+1.2.4-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.0_to_1.2.4-release.txt
 1.2.5-release  passed
 
 Summary: 1 passed, 2 failed
@@ -124,11 +131,11 @@ Summary: 1 passed, 2 failed
   - `run_testcases.sh` — test runner (executes inside container)
   - `tsv_write.sh` — TSV utilities (escaping, row formatting)
   - `testcases/` — test case definitions (input.xml, reference files)
-  - `results/` — example output files (see "Container Output" section in [container/README.md](container/README.md))
+  - `results/` — default output for standalone runs (see [container/README.md](container/README.md))
 
 - **results/** — Host-level output storage
   - `.gitkeep` — preserves directory structure in git
-  - `run_YYYYMMDD_HHMMSS/` — timestamped runs (created by each test invocation, not in git)
+  - `run_YYYYMMDD_HHMMSS_XXXXXX/` — unique timestamped runs (not in git)
 
 - **examples/** — Documentation examples
   - Sample TSV files showing expected format
@@ -160,8 +167,9 @@ f_setup_app                # load the app config into the DB (once)
 - **stderr**: Step logs (`==> f_upgrade_app: ...`), warnings, errors
 - **stdout**: Only the final report (clean, no noise)
 
-This way `./run_tests.sh 2>/dev/null` gives you just the report, or `./run_tests.sh > report.txt`
-captures it atomically.
+Use `./run_tests.sh 2>/dev/null` to display only the report, or
+`./run_tests.sh > report.txt` to capture stdout. The report in the run directory
+is written atomically.
 
 **Exit codes:**
 - `0` — all versions passed
@@ -173,8 +181,8 @@ captures it atomically.
 `container/` simulates what runs inside the docker container. The test procedure is:
 
 1. For each test case:
-   - Decide which reference to use based on the app version
-   - `diff` the processed output against the reference
+   - Choose a simulated processed output based on the app version
+   - `diff` the processed output against the fixed baseline reference
    - No diff: pass | Has diff: fail and record the diff
 
 2. Output:
@@ -195,15 +203,15 @@ container/
     └── Test_1.2.5_Fixed/         # broken in v1.2.3–v1.2.4, fixed in v1.2.5
         ├── input.xml             # raw data to POST
         ├── reference.xml         # good baseline (passes)
-        ├── reference_broken.xml  # broken baseline (fails in v1.2.3–v1.2.4)
-        └── reference_output.xml  # what v1.2.0 produces (documentation)
+        ├── reference_broken.xml  # simulated broken output (fails in v1.2.3–v1.2.4)
+        └── reference_output.xml  # simulated passing output
 ```
 
 Each test case has:
 - **input.xml** — raw, unstructured database export
 - **reference.xml** — what the app should produce (baseline)
 - **reference_broken.xml** — (optional) what buggy versions produce (triggers failures)
-- **reference_output.xml** — documentation (what v1.2.0 actually outputs)
+- **reference_output.xml** — simulated passing output
 
 ## Adding a Test Case
 
@@ -226,22 +234,20 @@ EOF
 cp container/testcases/Test_YourName/reference_output.xml \
    container/testcases/Test_YourName/reference.xml
 
-# 4. (Optional) If this test should fail in certain versions, create a broken reference:
+# 4. (Optional) If this test should fail in certain versions, create a broken output:
 cat > container/testcases/Test_YourName/reference_broken.xml << 'EOF'
 <?xml version="1.0"?>
 <broken_output>...</broken_output>
 EOF
 ```
 
-Then update `container/run_testcases.sh` to decide which reference to use:
+Then update `container/run_testcases.sh` to select the simulated output:
 
 ```bash
 case "$name" in
     Test_YourName)
-        if [[ "$version" == *"1.2.4"* ]]; then
-            reference_to_use="$dir/reference_broken.xml"
-        else
-            reference_to_use="$dir/reference.xml"
+        if [[ "$version_number" == 1.2.4 ]]; then
+            processed_to_use="$dir/reference_broken.xml"
         fi
         ;;
 esac
@@ -258,10 +264,10 @@ The test runner will discover it automatically.
 Verifies the demo runs correctly and produces the expected report structure and exit codes.
 
 ```bash
-shellcheck run_tests.sh lib/*.sh container/*.sh tests/selftest.sh
+shellcheck -x -P SCRIPTDIR run_tests.sh lib/*.sh container/*.sh tests/selftest.sh
 ```
 
-Lint check (config in `.shellcheckrc`).
+Runs ShellCheck with the demo directory as the source search path.
 
 ## TeamCity Integration
 
@@ -270,13 +276,13 @@ TeamCity publishes artifacts from the checkout directory. Set **Artifact paths**
 ```
 results/report_diff_*.txt
 results/report.txt
-results/summary.tsv
 results/data/
+results/debug/
 ```
 
 Choose "even if build failed" to keep failure diffs. The script exits non-zero on failures,
-which fails the build step. When `TEAMCITY_VERSION` is set, it also prints
-`##teamcity[buildStatus ...]` and writes results to `results/` root (no timestamp).
+which fails the build step. `TEAMCITY_BUILD_ID` selects `results/` as the output
+directory; `TEAMCITY_VERSION` enables the `##teamcity[buildStatus ...]` message.
 
 ## Layout
 
@@ -300,16 +306,17 @@ demo-clean-test-report/
 │   └── README.md
 ├── results/                      # Generated output storage
 │   ├── .gitkeep
-│   └── run_YYYYMMDD_HHMMSS/     # Timestamped runs (see "Output Locations")
+│   └── run_YYYYMMDD_HHMMSS_XXXXXX/ # Unique timestamped runs
 │       ├── report.txt
-│       ├── summary.tsv
 │       ├── report_diff_*.txt
-│       └── data/
+│       ├── data/
+│       │   └── summary.tsv
+│       └── debug/
 └── README.md
 ```
 
 ## See Also
 
 - [container/README.md](container/README.md) — Test case format & how to add tests
-- [expected-report.txt](expected-report.txt) — Example clean report (what the demo produces)
+- [examples/README.md](examples/README.md) — Example structured results
 

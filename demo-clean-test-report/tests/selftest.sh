@@ -22,6 +22,15 @@ cp -R "$ROOT/container" "$ROOT/lib" "$ROOT/examples" "$work/demo/" || exit 1
 cp "$ROOT/run_tests.sh" "$work/demo/" || exit 1
 demo="$work/demo"
 
+expected_output() {
+    case "$1:$2" in
+        1.2.3-release:Test_1.2.5_Fixed|1.2.4-release:Test_1.2.5_Fixed|1.2.4-release:Test_1.2.4_Regression)
+            printf 'reference_broken.xml'
+            ;;
+        *) printf 'reference_output.xml' ;;
+    esac
+}
+
 # The container runner reports test failures in its TSV, not its exit status.
 for version in 1.2.3-release 1.2.4-release 1.2.5-release; do
     output="$work/container-$version"
@@ -32,12 +41,16 @@ for version in 1.2.3-release 1.2.4-release 1.2.5-release; do
     mkdir -p "$work/extracted-$version"
     check "$version archive extracts" tar -xzf "$output/debug/processed_xmls_$version.tar.gz" -C "$work/extracted-$version"
     for name in Test_1.2.5_Fixed Test_1.2.4_Regression Test_Success; do
+        file=$(expected_output "$version" "$name")
         check "$version archive contains $name output" cmp -s \
-            "$demo/container/testcases/$name/reference_output.xml" \
-            "$work/extracted-$version/testcases/$name/reference_output.xml"
+            "$demo/container/testcases/$name/$file" \
+            "$work/extracted-$version/testcases/$name/$file"
     done
 done
 
+diff_report="$work/container-1.2.4-release/report_diff_1.2.0_to_1.2.4-release.txt"
+check "diff removes baseline tax" grep -Fxq -- '-  <tax>9.60</tax>' "$diff_report"
+check "diff adds simulated regression tax" grep -Fxq -- '+  <tax>12.00</tax>' "$diff_report"
 diff_tests=$(sed -n 's/^TEST:     //p' "$work/container-1.2.4-release/report_diff_1.2.0_to_1.2.4-release.txt")
 check "diff blocks follow test-name order" test "$diff_tests" = \
     $'Test_1.2.4_Regression\nTest_1.2.5_Fixed'
@@ -53,9 +66,10 @@ for version in 1.2.3-release 1.2.4-release 1.2.5-release; do
     check "$version host archive extracts" tar -xzf \
         "$run_dir/debug/processed_xmls_$version.tar.gz" -C "$work/host-$version"
     for name in Test_1.2.5_Fixed Test_1.2.4_Regression Test_Success; do
+        file=$(expected_output "$version" "$name")
         check "$version host archive contains $name output" cmp -s \
-            "$demo/container/testcases/$name/reference_output.xml" \
-            "$work/host-$version/testcases/$name/reference_output.xml"
+            "$demo/container/testcases/$name/$file" \
+            "$work/host-$version/testcases/$name/$file"
     done
 done
 for version in 1.2.3-release 1.2.4-release; do
@@ -64,6 +78,95 @@ for version in 1.2.3-release 1.2.4-release; do
     check "$version diff header contains only filename" test \
         "$(head -n 1 "$demo/$path")" = "// report_diff_1.2.0_to_$version.txt"
 done
+
+for version in 1.2.0-release 1.2.2-release 1.2.6-release 11.2.40-release; do
+    CONTAINER_RESULTS="$work/version-$version" bash "$demo/container/run_testcases.sh" "$version"
+    rc=$?
+    check "$version run succeeds" test "$rc" -eq 0
+    check "$version has no false regression or fixed-test failure" \
+        test "$(grep -c $'\tfail\t' "$work/version-$version/data/$version.tsv")" -eq 0
+done
+
+mkdir -p "$work/unowned"
+printf 'keep\n' > "$work/unowned/sentinel"
+CONTAINER_RESULTS="$work/unowned" bash "$demo/container/run_testcases.sh" 1.2.5-release > /dev/null 2>&1
+rc=$?
+check "unowned nonempty results directory is refused" test "$rc" -ne 0
+check "unowned results are preserved" test -f "$work/unowned/sentinel"
+mkdir -p "$work/caller"
+(cd "$work/caller" && CONTAINER_RESULTS=. bash "$demo/container/run_testcases.sh" 1.2.5-release > /dev/null 2>&1)
+check "working directory cannot be used as results directory" test "$?" -ne 0
+CONTAINER_RESULTS=/ bash "$demo/container/run_testcases.sh" 1.2.5-release > /dev/null 2>&1
+check "filesystem root cannot be used as results directory" test "$?" -ne 0
+(cd "$work/caller" && env -u CONTAINER_RESULTS bash "$demo/container/run_testcases.sh" 1.2.5-release > /dev/null 2>&1)
+check "default output uses script directory" test "$?" -eq 0
+check "default output does not create caller results" test ! -e "$work/caller/results"
+
+CONTAINER_RESULTS="$work/reused" bash "$demo/container/run_testcases.sh" 1.2.4-release
+printf 'keep\n' > "$work/reused/unrelated"
+CONTAINER_RESULTS="$work/reused" bash "$demo/container/run_testcases.sh" 1.2.5-release
+rc=$?
+check "owned results directory can be reused" test "$rc" -eq 0
+check "old generated results are removed" test ! -e "$work/reused/data/1.2.4-release.tsv" \
+    -a ! -e "$work/reused/report_diff_1.2.0_to_1.2.4-release.txt"
+check "unrelated file in owned directory is preserved" test -f "$work/reused/unrelated"
+
+for n in 1 2; do
+    (
+        # shellcheck disable=SC2329 # The child script invokes this exported function.
+        date() { printf '20261211_200000\n'; }
+        export -f date
+        env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION bash "$demo/run_tests.sh" 1.2.5 \
+            > "$work/collision-$n.out" 2> "$work/collision-$n.err"
+    )
+    check "same-second run $n succeeds" test "$?" -eq 0
+done
+first_dir=$(sed -n 's/^Results saved to: //p' "$work/collision-1.err")
+second_dir=$(sed -n 's/^Results saved to: //p' "$work/collision-2.err")
+check "same-second runs use different directories" test "$first_dir" != "$second_dir"
+
+mkdir -p "$work/malformed/data"
+printf 'not a valid TSV\n' > "$work/malformed/data/1.2.5-release.tsv"
+(
+    BASE_DIR=$demo
+    RUN_DIR=$work/malformed
+    VERSIONS=(1.2.5-release)
+    source "$demo/lib/test_functions.sh"
+    f_print_report
+) > "$work/malformed.out" 2> "$work/malformed.err"
+rc=$?
+check "malformed results return harness error" test "$rc" -eq 2
+check "malformed results are not reported as passed" grep -q '^1.2.5-release  error' "$work/malformed.out"
+
+for bad_case in unknown missing-diff; do
+    {
+        printf 'version\ttest\tstatus\tartifact\n'
+        if [[ $bad_case == unknown ]]; then
+            printf '1.2.5-release\tTest_Success\tunexpected\t\n'
+        else
+            printf '1.2.5-release\tTest_Success\tfail\treport_diff_1.2.0_to_1.2.5-release.txt\n'
+        fi
+    } > "$work/malformed/data/1.2.5-release.tsv"
+    (
+        BASE_DIR=$demo
+        RUN_DIR=$work/malformed
+        VERSIONS=(1.2.5-release)
+        source "$demo/lib/test_functions.sh"
+        f_print_report
+    ) > "$work/malformed.out" 2> "$work/malformed.err"
+    check "$bad_case results return harness error" test "$?" -eq 2
+done
+
+mkdir -p "$work/bin"
+for cmd in bash basename cat chmod cp date diff dirname gzip mkdir mktemp mv realpath rm sort tail tar; do
+    ln -s "$(command -v "$cmd")" "$work/bin/$cmd" || exit 1
+done
+env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION PATH="$work/bin" bash "$demo/run_tests.sh" 1.2.4 \
+    > "$work/minimal.out" 2> "$work/minimal.err"
+rc=$?
+check "failure report works without column" test "$rc" -eq 1
+check "failure report is produced without column" grep -q '^1.2.4-release  failed' "$work/minimal.out"
+
 TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.5 > "$work/stdout" 2> "$work/stderr"
 rc=$?
 check "passing version returns exit code 0" test "$rc" -eq 0

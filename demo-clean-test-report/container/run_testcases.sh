@@ -22,18 +22,61 @@ version=${1:?usage: run_testcases.sh <version>}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$here/tsv_write.sh"
 
+if [[ ! $version =~ ^[0-9]+(\.[0-9]+)+(-[A-Za-z0-9._-]+)?$ ]]; then
+    echo "invalid version: '$version' (expected dotted numbers with optional suffix)" >&2
+    exit 1
+fi
+version_number=${version%%-*}
+
 # In production: POST input.xml to real app, get back processed_output.xml
 # For demo: compare reference.xml vs simulated_output.xml to show the pattern
 # post_xml() { curl -s -X POST http://app:5000/process -d @"$1"; }
 
-# In production: writes to /results inside container
-# In demo: defaults to ./results (relative to script dir) for testing without sudo
-# Can override with CONTAINER_RESULTS env var
-out_dir=${CONTAINER_RESULTS:-./results}
-# Clean previous results (note: * glob doesn't match .gitkeep, so it's preserved)
-# Use parameter expansion guard to prevent accidental rm -rf on wrong path
-rm -rf "${out_dir:?}/"* 2>/dev/null || true
-mkdir -p "$out_dir/data" "$out_dir/debug"
+# Only a dedicated results directory created or adopted by this runner is cleaned.
+out_dir=$(realpath -m -- "${CONTAINER_RESULTS:-$here/results}") || exit 1
+if [[ $out_dir == / || $out_dir == "$(pwd -P)" || $out_dir == "$here" ]]; then
+    echo "refusing unsafe results directory: $out_dir" >&2
+    exit 1
+fi
+mkdir -p "$out_dir" || exit 1
+marker="$out_dir/.testcase-results"
+if [[ -L $marker || ( -e $marker && ! -f $marker ) ]]; then
+    echo "invalid results marker: $marker" >&2
+    exit 1
+fi
+if [[ ! -f $marker ]]; then
+    shopt -s dotglob
+    for entry in "$out_dir"/*; do
+        case "${entry##*/}" in
+            .gitkeep|.gitignore) [[ -f $entry && ! -L $entry ]] && continue ;;
+            data|debug)
+                if [[ -d $entry && ! -L $entry ]]; then
+                    contents=("$entry"/*)
+                    (( ${#contents[@]} == 0 )) && continue
+                fi
+                ;;
+        esac
+        echo "refusing nonempty unowned results directory: $out_dir" >&2
+        exit 1
+    done
+    shopt -u dotglob
+    printf 'testcase results\n' > "$marker" || exit 1
+elif [[ $(<"$marker") != 'testcase results' ]]; then
+    echo "invalid results marker: $marker" >&2
+    exit 1
+fi
+mkdir -p "$out_dir/data" "$out_dir/debug" || exit 1
+if [[ -L $out_dir/data || -L $out_dir/debug ]]; then
+    echo "refusing symlinked results subdirectory: $out_dir" >&2
+    exit 1
+fi
+for old_file in "$out_dir"/data/*.tsv "$out_dir"/debug/processed_xmls_*.tar.gz "$out_dir"/report_diff_*.txt; do
+    if [[ ! -f $old_file || -L $old_file ]]; then
+        echo "refusing unexpected results entry: $old_file" >&2
+        exit 1
+    fi
+    rm -- "$old_file" || exit 1
+done
 tsv="$out_dir/data/$version.tsv"
 diff_name="report_diff_${baseline_version}_to_${version}.txt"
 diff_file="$out_dir/$diff_name"
@@ -72,43 +115,40 @@ for dir in "${test_dirs[@]}"; do
 
     # Version-aware test logic: different tests fail in different versions
     # This demonstrates how real app versions have regressions and fixes
-    reference_to_use="$dir/reference.xml"
+    processed_to_use="$dir/reference_output.xml"
     
     case "$name" in
         Test_Success)
-            # Always passes: compare reference.xml vs reference_output.xml
-            reference_to_use="$dir/reference.xml"
+            # Always passes.
             ;;
         Test_1.2.4_Regression)
             # Regression: fails in v1.2.4, passes in others
-            if [[ "$version" == *"1.2.4"* ]]; then
-                # Intentionally use a broken reference to trigger diff
-                reference_to_use="$dir/reference_broken.xml"
-            else
-                reference_to_use="$dir/reference.xml"
+            if [[ $version_number == 1.2.4 ]]; then
+                processed_to_use="$dir/reference_broken.xml"
             fi
             ;;
         Test_1.2.5_Fixed)
             # Fix: fails in v1.2.3-v1.2.4, passes in v1.2.5+
-            if [[ "$version" == *"1.2.5"* ]]; then
-                # Fixed: now passes
-                reference_to_use="$dir/reference.xml"
+            if [[ $version_number != 1.2.5 ]] \
+                && printf '1.2.3\n%s\n1.2.5\n' "$version_number" | sort -VC; then
+                processed_to_use="$dir/reference_broken.xml"
             else
-                # Still broken: use broken reference
-                reference_to_use="$dir/reference_broken.xml"
+                rc=$?
+                if (( rc != 1 )); then
+                    echo "failed to compare version $version" >&2
+                    exit 1
+                fi
             fi
             ;;
     esac
 
-    # For demo: compare reference.xml vs reference_output.xml to show structure
-    # In production: POST input.xml, capture output, compare against reference_output.xml
-    if [[ -f "$reference_to_use" && -f "$dir/reference_output.xml" ]]; then
-        processed_files+=("testcases/$name/reference_output.xml")
+    if [[ -f "$dir/reference.xml" && -f "$processed_to_use" ]]; then
+        processed_files+=("testcases/$name/${processed_to_use##*/}")
         diff -u --label "reference/$name.xml" --label "processed/$version/$name.xml" \
-            "$reference_to_use" "$dir/reference_output.xml" > "$one_diff"
+            "$dir/reference.xml" "$processed_to_use" > "$one_diff"
         rc=$?
     else
-        echo "ERROR: missing reference files for $name (tried: $reference_to_use, reference_output.xml)" >&2
+        echo "ERROR: missing baseline or simulated output for $name" >&2
         exit 1
     fi
     
@@ -158,7 +198,7 @@ fi
 # TSV file (unchanged from original)
 mv "$tsv.tmp" "$tsv" || exit 1
 
-# The demo's reference_output.xml files stand in for the processed XMLs.
+# Archive the simulated processed XML selected for each test.
 tar czf "$out_dir/debug/processed_xmls_$version.tar.gz" -C "$here" -- "${processed_files[@]}" || {
     echo "failed to create processed XML archive for $version" >&2
     exit 1
