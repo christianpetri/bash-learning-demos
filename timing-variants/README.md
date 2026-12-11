@@ -73,7 +73,8 @@ demonstrate without needing to run bash.
 
 ## Key takeaways
 
-- **Precision:** `EPOCHREALTIME` is ms-level; `$SECONDS` is truncated (error up to ±1 s).
+- **Precision:** `EPOCHREALTIME` provides microsecond timestamp precision; scripts report elapsed time in ms.
+  `$SECONDS` is truncated (error up to ±1 s).
 - **Cost:** Reading `EPOCHREALTIME` is ~10 µs (no fork); `date +%s%N` is ~1500 µs (forks).
 - **Shared server:** Report median + range, not mean. Variance is the story. One run = useless.
 - **Edge cases:** Locale decimal separator, leading-zero octal in `$(( ))`, wall-clock jumps.

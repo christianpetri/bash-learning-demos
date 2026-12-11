@@ -66,7 +66,8 @@ grep -c 'pass' summary.tsv
 ## Field Rules
 
 - **No quoting** - TSV files use plain tab separation
-- **No tabs/newlines in fields** - Data is kept simple
+- **Escaped fields** - Tabs, newlines, carriage returns, and backslashes are escaped
+  and restored losslessly when parsed
 - **UTF-8 encoding** - Standard text file format
 - **Header row** - First row contains column names
 - **Tab delimiter** - `\t` character between fields
@@ -74,8 +75,8 @@ grep -c 'pass' summary.tsv
 ## Related Files
 
 For complete test reports with diffs, see:
-- `container/results/report_diff_*.txt` - Full diff reports with headers and legends
+- `../results/run_TIMESTAMP/report_diff_*.txt` - Host-level reports from standalone runs
 
 For documentation on running tests:
-- `README.md` - Main documentation
-- `container/README.md` - Container data flow explanation
+- [../README.md](../README.md) - Main documentation
+- [../container/README.md](../container/README.md) - Container data flow explanation

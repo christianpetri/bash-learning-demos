@@ -93,7 +93,7 @@ Tests can pass or fail depending on the app version being tested:
 
 The runner always compares `reference.xml` as the baseline. It selects
 `reference_broken.xml` as the simulated processed output for the regression
-in 1.2.4 and for the fixed test from 1.2.3 up to 1.2.5. Otherwise it selects
+in 1.2.4 and for the fixed test in 1.2.3 and 1.2.4. Otherwise it selects
 `reference_output.xml`. Version suffixes do not affect these comparisons.
 
 ## Test Cases in This Demo

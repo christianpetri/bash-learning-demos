@@ -1,120 +1,79 @@
-# Learn to Read XML Diffs
+# Bash Diff and Test-Report Demos
 
-A practical guide to understanding unified diff notation and debugging XML processing bugs in test reports.
+This repository contains three small, standalone Bash projects for learning to
+read unified diffs, producing useful XML test reports, and measuring script
+timings.
 
-## Quick Start (30 minutes)
+## Projects
+
+### [Unified diff guide](./diff-notation-explained/README.md)
+
+Interactive examples explain how to read unified diff output, including
+reference and processed files, context lines, and common change patterns. The
+examples use XML fixtures and do not modify the source data.
+
+Start with:
 
 ```bash
-# 1. See real diff patterns
-cd diff-notation-explained/demos
-./1_explain-diff.sh       # 5 min - Single example, detailed walkthrough
-./2_examples.sh           # 5 min - Five quick bug examples
-./3_large-diff-demo.sh    # 10 min - 129-line XML production scenario
-
-# 2. See clean test reports in action
-cd ../../demo-clean-test-report
-./run_tests.sh            # View clean report format with unified diffs
-
-# 3. See timing reference (optional)
-cd ../timing-variants
-./1_marks.sh              # Different timing measurement approaches
+./diff-notation-explained/demos/1_explain-diff.sh
 ```
 
-## What You'll Learn
+Run all three common diff-pattern examples with:
 
-**Module 1: diff-notation-explained**
-- What `-` means (expected/reference)
-- What `+` means (actual/processed)
-- How to spot bugs at a glance
-- Context lines and hunk headers
-
-**Module 2: demo-clean-test-report**
-- How to format clean test reports
-- No timing noise, just facts
-- Unified diff output for failures
-- TSV summary for machines
-
-**Module 3: timing-variants** (reference)
-- Why timings are unreliable on shared servers
-- Different measurement approaches
-- When timing data has value
-
-## Common Diff Patterns
-
-When debugging XML diffs, look for:
-
-```
-BLOCKS ADDED (+)
-  New <approvals> section appeared
-  Severity: Medium - New feature or unexpected code path?
-
-BLOCKS REMOVED (-)
-  <payment_terms> section missing
-  Severity: CRITICAL - Data loss!
-
-VALUES CHANGED (- then +)
-  amount: 1500.00 - 0.00
-  Severity: High - Calculation or logic error
+```bash
+./diff-notation-explained/demos/4_show-all-patterns.sh
 ```
 
-## Repository Structure
+### [Clean test-report demo](./demo-clean-test-report/README.md)
 
+A simulated XML test harness compares version-specific outputs with a baseline.
+It prints a concise report, writes structured TSV results, and archives XML
+inputs and simulated outputs for each version. Failed tests include unified
+diffs. The demo uses local fixtures; it does not contact an application, queue,
+or Docker container.
+
+Run it from the repository root:
+
+```bash
+./demo-clean-test-report/run_tests.sh
 ```
+
+Results are written under
+[`demo-clean-test-report/results/`](./demo-clean-test-report/results/), usually
+in a timestamped run directory. To run the harness self-test:
+
+```bash
+./demo-clean-test-report/tests/selftest.sh
+```
+
+### [Bash timing variants](./timing-variants/README.md)
+
+Examples compare several ways to measure elapsed time in Bash, from timestamp
+marks and wrappers to the built-in `$SECONDS` variable. The guides also discuss
+measurement overhead and timing variance on shared systems.
+
+For example:
+
+```bash
+./timing-variants/1_marks.sh
+```
+
+## Requirements
+
+- Bash is required for all examples.
+- The diff demos require `diff`.
+- The test-report demo requires GNU coreutils, diffutils, GNU tar, and gzip.
+- Timing scripts that use `EPOCHREALTIME` require Bash 5 or newer.
+  `5_seconds.sh` uses `$SECONDS` and works with older Bash versions.
+
+See each project's README for detailed behavior, requirements, and output
+formats.
+
+## Repository layout
+
+```text
 .
-├── README.md                        (this file)
-├── diff-notation-explained/
-│   ├── demos/
-│   │   ├── 1_explain-diff.sh       Start here
-│   │   ├── 2_examples.sh
-│   │   └── 3_large-diff-demo.sh
-│   └── data/
-│       ├── reference-large.xml
-│       └── processed-large.xml
-├── demo-clean-test-report/
-│   ├── run_tests.sh                Run this
-│   ├── examples/                    Structured result examples
-│   ├── container/                  Test executor
-│   ├── lib/                         Test functions
-│   └── results/                     Generated at runtime
-└── timing-variants/
-    ├── README.md
-    └── 1-7_*.sh                     Seven timing approaches
+├── diff-notation-explained/   Unified diff examples and XML fixtures
+├── demo-clean-test-report/    Simulated XML test harness and report examples
+└── timing-variants/           Bash timing examples and decision guides
 ```
-
-## Usage Patterns
-
-### I want to understand diffs
-```bash
-cd diff-notation-explained/demos
-./1_explain-diff.sh
-```
-
-### I want to see clean test reports
-```bash
-cd demo-clean-test-report
-./run_tests.sh
-```
-
-### I want to know why timing is unreliable
-```bash
-cd timing-variants
-cat README.md
-./1_marks.sh
-```
-
-## Key Takeaways
-
-- `-` lines = what we expected
-- `+` lines = what we actually got
-- Lines missing (`-` only) = data loss (critical)
-- Lines added (`+` only) = unexpected feature
-- Lines changed (`-` then `+`) = calculation error
-
-## Dependencies
-
-The reporting demo requires Bash, GNU coreutils, diffutils, GNU tar, and gzip.
-See each module's README for its requirements.
-
-## Questions?
-
-See the extended documentation in each module's `README.md` file for detailed explanations.

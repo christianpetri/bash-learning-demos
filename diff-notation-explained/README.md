@@ -95,22 +95,22 @@ This is the KEY to reading diffs:
 - Actually is: `<status>PENDING</status>` (the `+` line from processed)
 - **Result:** Bug found! Status is wrong.
 
-## Example Diffs from Real Patterns
+## Example Diffs for Common Patterns
 
 ### Pattern 1: Blocks ADDED (Unexpected fields/sections)
 
 ```bash
-$ cd data && ./show-all-patterns.sh
+$ ./demos/4_show-all-patterns.sh
 ```
-Shows new XML blocks that shouldn't be there - unexpected code path executed.
+Generates an example diff showing a new XML block that may indicate an unexpected code path.
 
 ### Pattern 2: Blocks REMOVED (Critical data loss!)
 
-Shows missing sections - possible code deletion, broken conditional, or missing JOIN in SQL.
+Shows a missing section - possibly caused by code deletion, a broken conditional, or a missing JOIN in SQL.
 
 ### Pattern 3: Values CHANGED (Logic or calculation error)
 
-Same XML structure but different values - possible variable null, wrong enum, or math error.
+Shows the same XML structure with different values - possibly caused by a null variable, wrong enum, or math error.
 
 ## In Our Test Reports
 
