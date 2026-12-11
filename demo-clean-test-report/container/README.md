@@ -12,12 +12,14 @@ Container (this folder):
   ↓
   Writes to /results/data/<version>.tsv
   Writes to /results/report_diff_*.txt
+  Writes to /results/debug/processed_xmls_<version>.tar.gz
   
 Host script (run_tests.sh):
   Calls: f_report
   ↓
   docker cp container:/results/data/<version>.tsv → results/run_TIMESTAMP/data/
   docker cp container:/results/report_diff_*.txt  → results/run_TIMESTAMP/
+  docker cp container:/results/debug/processed_xmls_<version>.tar.gz → results/run_TIMESTAMP/debug/
   ↓
   Files now available for host to process/display
 ```
@@ -45,11 +47,13 @@ This directory contains **example output files** to illustrate what `run_testcas
 **Inside the container**, the script writes to `/results/`:
 - `/results/data/<version>.tsv` — test results (one row per test)
 - `/results/report_diff_*.txt` — diffs (only if failures detected)
+- `/results/debug/processed_xmls_<version>.tar.gz` — simulated processed XMLs
 
 **On the host**, the `f_report()` function extracts these via `docker cp`:
 ```bash
 docker cp container_name:/results/data/<version>.tsv    → results/run_TIMESTAMP/data/
 docker cp container_name:/results/report_diff_*.txt     → results/run_TIMESTAMP/
+docker cp container_name:/results/debug/processed_xmls_<version>.tar.gz → results/run_TIMESTAMP/debug/
 ```
 
 After extraction, the container's `/results` directory is empty (ready for the next version).
@@ -101,7 +105,7 @@ case "$test_name" in
         # Always passes: use good reference
         reference_to_use="reference.xml"
         ;;
-    Test_Regression_1.2.4)
+    Test_1.2.4_Regression)
         # Fails only in v1.2.4: use broken reference for that version
         if [[ "$version" == *"1.2.4"* ]]; then
             reference_to_use="reference_broken.xml"  # Tax calculation bug
@@ -109,7 +113,7 @@ case "$test_name" in
             reference_to_use="reference.xml"
         fi
         ;;
-    Test_Fixed_1.2.5)
+    Test_1.2.5_Fixed)
         # Fixed in v1.2.5: use broken reference for earlier versions
         if [[ "$version" == *"1.2.5"* ]]; then
             reference_to_use="reference.xml"         # Fixed
@@ -125,8 +129,8 @@ esac
 | Test | 1.2.3 | 1.2.4 | 1.2.5 | Demonstrates |
 |------|-------|-------|-------|--------------|
 | **Test_Success** | ✅ | ✅ | ✅ | Reliable baseline test |
-| **Test_Regression_1.2.4** | ✅ | ❌ | ✅ | Regression introduced then fixed |
-| **Test_Fixed_1.2.5** | ❌ | ❌ | ✅ | Multi-version bug fix |
+| **Test_1.2.4_Regression** | ✅ | ❌ | ✅ | Regression introduced then fixed |
+| **Test_1.2.5_Fixed** | ❌ | ❌ | ✅ | Multi-version bug fix |
 
 ## Flow
 

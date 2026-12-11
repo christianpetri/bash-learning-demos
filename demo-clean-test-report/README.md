@@ -25,8 +25,8 @@ One line per version, aligned columns, fixed vocabulary, artifact path only when
 
 ```
 version        status  report
-1.2.3-release  failed  results/report_diff_1.2.0_to_1.2.3-release.txt
-1.2.4-release  failed  results/report_diff_1.2.0_to_1.2.4-release.txt
+1.2.3-release  failed  results/run_20261211_190610/report_diff_1.2.0_to_1.2.3-release.txt
+1.2.4-release  failed  results/run_20261211_190610/report_diff_1.2.0_to_1.2.4-release.txt
 1.2.5-release  passed
 
 Summary: 1 passed, 2 failed
@@ -34,7 +34,7 @@ Summary: 1 passed, 2 failed
 
 **Key properties:**
 - `passed`: all tests passed | `failed`: at least one test failed | `error`: harness problem
-- The summary counts **versions**. Per-test results are in `results/summary.tsv` (one row per test).
+- The summary counts **versions**. Per-test results are in `results/run_TIMESTAMP/data/summary.tsv` (one row per test).
 - Failing tests and their diffs are listed in `report_diff_<version>.txt`.
 - **Plain text, no colour, no timestamps** — paste it straight into a chat, ticket or mail.
 
@@ -45,25 +45,26 @@ Summary: 1 passed, 2 failed
 
 2. **Large diffs stay as separate files.** Only failing versions get a `report_diff_<version>.txt`
    file containing the diffs. The main report shows the relative path to that file.
-   Archive the original XMLs separately (e.g. as a tar.gz).
+   Processed XMLs are archived separately in `debug/` (the demo archives its
+   `reference_output.xml` fixtures as simulated processed outputs).
 
-3. **TSV summary for structured analysis.** `results/run_TIMESTAMP/summary.tsv` has columns
+3. **TSV summary for structured analysis.** `results/run_TIMESTAMP/data/summary.tsv` has columns
    `version test status artifact` (no timing columns). TSV escaping handles all
    problematic characters, so data is never lost.
 
 4. **Version-aware test logic.** The same test can pass in one version and fail in another.
    This demo shows:
    - `Test_Success` — always passes (baseline sanity check)
-   - `Test_Regression_1.2.4` — fails only in v1.2.4 (bug introduced, later fixed)
-   - `Test_Fixed_1.2.5` — fails in v1.2.3–v1.2.4, passes in v1.2.5 (progressive fix)
+   - `Test_1.2.4_Regression` — fails only in v1.2.4 (bug introduced, later fixed)
+   - `Test_1.2.5_Fixed` — fails in v1.2.3–v1.2.4, passes in v1.2.5 (progressive fix)
 
 ## Example Test Progression
 
 | Test | 1.2.3 | 1.2.4 | 1.2.5 |
 |------|-------|-------|-------|
 | Test_Success | ✅ | ✅ | ✅ |
-| Test_Regression_1.2.4 | ✅ | ❌ | ✅ |
-| Test_Fixed_1.2.5 | ❌ | ❌ | ✅ |
+| Test_1.2.4_Regression | ✅ | ❌ | ✅ |
+| Test_1.2.5_Fixed | ❌ | ❌ | ✅ |
 
 This is a **realistic demo** of real app versioning: bugs introduced, regressions found, fixes applied.
 
@@ -93,9 +94,11 @@ When you run `./run_tests.sh`, output is saved to a timestamped directory:
 ```
 results/run_YYYYMMDD_HHMMSS/
 ├── report.txt                     # The final clean report (primary artifact)
-├── summary.tsv                    # Structured test results for parsing
 ├── report_diff_*.txt              # Unified diffs (only if tests failed)
+├── debug/
+│   └── processed_xmls_<version>.tar.gz
 └── data/
+    ├── summary.tsv                # Structured test results for parsing
     ├── 1.2.3-release.tsv          # Per-version raw results
     ├── 1.2.4-release.tsv
     └── 1.2.5-release.tsv
@@ -111,7 +114,7 @@ version        status  report
 Summary: 1 passed, 2 failed
 ```
 
-**In CI/CD (TeamCity):** When `TEAMCITY_VERSION` is set, files are written to `results/` root instead (no timestamp).
+**In CI/CD (TeamCity):** When `TEAMCITY_BUILD_ID` is set, files are written to `results/` root instead (no timestamp).
 
 ## File Organization
 
@@ -148,9 +151,9 @@ f_setup_app                # load the app config into the DB (once)
 │  ├─ f_upgrade_app       # upgrade the app to <version>
 │  ├─ f_setup_container   # docker cp container/ into the app container
 │  ├─ f_run_testcases     # runs inside docker container
-│  └─ f_report            # docker cp results out (TSV + diffs if failures)
+│  └─ f_report            # docker cp results out (TSV, XML archive, diffs if failures)
 │
-└─ f_print_report          # the one clean report to stdout + results/run_TIMESTAMP/{report.txt, summary.tsv}
+└─ f_print_report          # report.txt and data/summary.tsv in results/run_TIMESTAMP/
 ```
 
 **Output streams:**
@@ -177,6 +180,7 @@ captures it atomically.
 2. Output:
    - `<version>.tsv` (always) with columns: version, test, status, artifact
    - `report_diff_<baseline>_to_<version>.txt` (only if failures)
+   - `debug/processed_xmls_<version>.tar.gz` (simulated processed XMLs)
 
 The baseline version is defined in `container/run_testcases.sh` as `baseline_version="1.2.0"`.
 
@@ -187,8 +191,8 @@ container/
 └── testcases/
     ├── reference/                # shared reference files (not tests)
     ├── Test_Success/             # always passes
-    ├── Test_Regression_1.2.4/    # fails in v1.2.4 (regression), fixed in v1.2.5
-    └── Test_Fixed_1.2.5/         # broken in v1.2.3–v1.2.4, fixed in v1.2.5
+    ├── Test_1.2.4_Regression/    # fails in v1.2.4 (regression), fixed in v1.2.5
+    └── Test_1.2.5_Fixed/         # broken in v1.2.3–v1.2.4, fixed in v1.2.5
         ├── input.xml             # raw data to POST
         ├── reference.xml         # good baseline (passes)
         ├── reference_broken.xml  # broken baseline (fails in v1.2.3–v1.2.4)
@@ -287,8 +291,8 @@ demo-clean-test-report/
 │   ├── tsv_write.sh              # TSV escaping (shared with host)
 │   └── testcases/
 │       ├── Test_Success/
-│       ├── Test_Regression_1.2.4/
-│       └── Test_Fixed_1.2.5/
+│       ├── Test_1.2.4_Regression/
+│       └── Test_1.2.5_Fixed/
 ├── tests/
 │   └── selftest.sh               # Self-test
 ├── examples/                     # Documentation examples

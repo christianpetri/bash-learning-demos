@@ -95,7 +95,7 @@ When analyzing these reports:
 Some tests are designed to pass/fail in specific versions:
 
 - **Test_Success** — Always passes (baseline sanity check)
-- **Test_Regression_1.2.4** — Fails only in v1.2.4 (bug introduced, later fixed)
-- **Test_Fixed_1.2.5** — Fails in v1.2.3–v1.2.4, passes in v1.2.5 (progressive fix)
+- **Test_1.2.4_Regression** — Fails only in v1.2.4 (bug introduced, later fixed)
+- **Test_1.2.5_Fixed** — Fails in v1.2.3–v1.2.4, passes in v1.2.5 (progressive fix)
 
 The report will show diffs only for the versions where the test failed.

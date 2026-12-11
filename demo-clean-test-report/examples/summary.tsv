@@ -1,10 +1,10 @@
 version	test	status	artifact
-1.2.3-release	Test_Fixed_1.2.5	fail	report_diff_1.2.0_to_1.2.3-release.txt
-1.2.3-release	Test_Regression_1.2.4	pass	
+1.2.3-release	Test_1.2.4_Regression	pass	
+1.2.3-release	Test_1.2.5_Fixed	fail	report_diff_1.2.0_to_1.2.3-release.txt
 1.2.3-release	Test_Success	pass	
-1.2.4-release	Test_Fixed_1.2.5	fail	report_diff_1.2.0_to_1.2.4-release.txt
-1.2.4-release	Test_Regression_1.2.4	fail	report_diff_1.2.0_to_1.2.4-release.txt
+1.2.4-release	Test_1.2.4_Regression	fail	report_diff_1.2.0_to_1.2.4-release.txt
+1.2.4-release	Test_1.2.5_Fixed	fail	report_diff_1.2.0_to_1.2.4-release.txt
 1.2.4-release	Test_Success	pass	
-1.2.5-release	Test_Fixed_1.2.5	pass	
-1.2.5-release	Test_Regression_1.2.4	pass	
+1.2.5-release	Test_1.2.4_Regression	pass	
+1.2.5-release	Test_1.2.5_Fixed	pass	
 1.2.5-release	Test_Success	pass	

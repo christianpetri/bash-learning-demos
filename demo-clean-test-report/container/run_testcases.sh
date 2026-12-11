@@ -44,14 +44,14 @@ if (( ${#test_dirs[@]} == 0 )); then
     exit 1
 fi
 
-processed=$(mktemp) || { echo "mktemp failed for processed" >&2; exit 1; }
 one_diff=$(mktemp) || { echo "mktemp failed for one_diff" >&2; exit 1; }
 header_file=$(mktemp) || { echo "mktemp failed for header_file" >&2; exit 1; }
 diffs_file=$(mktemp) || { echo "mktemp failed for diffs_file" >&2; exit 1; }
-trap 'rm -f "$processed" "$one_diff" "$header_file" "$diffs_file" "$tsv.tmp" "$diff_file.tmp"' EXIT
+trap 'rm -f "$one_diff" "$header_file" "$diffs_file" "$tsv.tmp" "$diff_file.tmp"' EXIT
 
 tsv_header > "$tsv.tmp"
 failed=0
+processed_files=()
 
 # Start with version header and test results (for diff report only)
 {
@@ -79,7 +79,7 @@ for dir in "${test_dirs[@]}"; do
             # Always passes: compare reference.xml vs reference_output.xml
             reference_to_use="$dir/reference.xml"
             ;;
-        Test_Regression_1.2.4)
+        Test_1.2.4_Regression)
             # Regression: fails in v1.2.4, passes in others
             if [[ "$version" == *"1.2.4"* ]]; then
                 # Intentionally use a broken reference to trigger diff
@@ -88,7 +88,7 @@ for dir in "${test_dirs[@]}"; do
                 reference_to_use="$dir/reference.xml"
             fi
             ;;
-        Test_Fixed_1.2.5)
+        Test_1.2.5_Fixed)
             # Fix: fails in v1.2.3-v1.2.4, passes in v1.2.5+
             if [[ "$version" == *"1.2.5"* ]]; then
                 # Fixed: now passes
@@ -103,6 +103,7 @@ for dir in "${test_dirs[@]}"; do
     # For demo: compare reference.xml vs reference_output.xml to show structure
     # In production: POST input.xml, capture output, compare against reference_output.xml
     if [[ -f "$reference_to_use" && -f "$dir/reference_output.xml" ]]; then
+        processed_files+=("testcases/$name/reference_output.xml")
         diff -u --label "reference/$name.xml" --label "processed/$version/$name.xml" \
             "$reference_to_use" "$dir/reference_output.xml" > "$one_diff"
         rc=$?
@@ -155,11 +156,10 @@ if (( failed )); then
 fi
 
 # TSV file (unchanged from original)
-mv "$tsv.tmp" "$tsv"   # readers never see a partial file
+mv "$tsv.tmp" "$tsv" || exit 1
 
-# Create debug archive placeholder (in production: tar.gz of processed XMLs)
-{
-    printf 'Placeholder debug archive for version %s\n' "$version"
-    printf 'In production: contains processed XML outputs for manual inspection\n'
-    printf 'Use to find XPath of elements or compare raw XML structure\n'
-} | tar czf "$out_dir/debug/processed_xmls_$version.tar.gz" -C /dev/stdin . 2>/dev/null || true
+# The demo's reference_output.xml files stand in for the processed XMLs.
+tar czf "$out_dir/debug/processed_xmls_$version.tar.gz" -C "$here" -- "${processed_files[@]}" || {
+    echo "failed to create processed XML archive for $version" >&2
+    exit 1
+}

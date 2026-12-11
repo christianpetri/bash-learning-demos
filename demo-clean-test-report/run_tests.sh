@@ -72,19 +72,36 @@ fi
 
 export RUN_DIR
 
-f_start_app
-f_setup_app
+f_start_app || exit 2
+f_setup_app || exit 2
+harness_error=0
 
 for version in "${VERSIONS[@]}"; do
-    f_upgrade_app "$version"
+    if ! f_upgrade_app "$version"; then
+        echo "error: upgrade failed for $version" >&2
+        harness_error=1
+        continue
+    fi
     f_setup_container || exit 2
-    f_run_testcases "$version" || echo "warning: f_run_testcases failed for $version" >&2
-    f_report "$version" || echo "warning: f_report failed for $version" >&2
+    if ! f_run_testcases "$version"; then
+        echo "error: f_run_testcases failed for $version" >&2
+        harness_error=1
+        continue
+    fi
+    if ! f_report "$version"; then
+        echo "error: f_report failed for $version" >&2
+        rm -f "$RUN_DIR/data/$version.tsv"
+        harness_error=1
+    fi
 done
 
 f_print_report
+report_status=$?
 
 # On local runs, show where results were saved
 if [[ -z "${TEAMCITY_BUILD_ID:-}" ]]; then
     echo "Results saved to: $RUN_DIR" >&2
 fi
+
+(( harness_error )) && exit 2
+exit "$report_status"

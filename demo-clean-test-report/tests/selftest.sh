@@ -1,72 +1,101 @@
 #!/usr/bin/env bash
-# Self-test: ./tests/selftest.sh   (exit 0 = all good)
-# Runs the demo in temp copies, so the working tree is not touched.
-# The sed expressions below match literal "$" in the mocked scripts.
-# shellcheck disable=SC2016
+# Runs both scripts in a temporary copy without touching the working tree.
 set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-fails=0
-check() { # check <description> <status: 0 = ok>
-    if (( $2 == 0 )); then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi
-}
-# check_cmd <description> <command...>: ok if the command succeeds
-check_cmd() { local d=$1; shift; "$@"; check "$d" $?; }
-# expect_rc <actual> <wanted>
-expect_rc() { (( $1 == $2 )); }
-
-# fresh_copy: prints the path of a temp copy of the repo
-fresh_copy() { local d; d=$(mktemp -d); cp -r "$ROOT"/. "$d"; echo "$d"; }
-
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
+fails=0
 
-# 1. normal run: stdout is exactly the expected report, exit code 1 (failures present)
-copy=$(fresh_copy)
-"$copy/run_tests.sh" > "$work/stdout" 2> "$work/stderr"; rc=$?
-expect_rc "$rc" 1; check "exit code 1 when tests fail" $?
-diff -u "$ROOT/expected-report.txt" "$work/stdout" > /dev/null; check "stdout equals expected-report.txt" $?
-diff -u "$work/stdout" "$copy/results/report.txt" > /dev/null; check "results/report.txt equals stdout" $?
-check_cmd "diff files for failing versions" test -f "$copy/results/report_diff_1.2.3.txt" -a -f "$copy/results/report_diff_1.2.4.txt"
-check_cmd "no file for the passing version" test ! -e "$copy/results/report_diff_1.2.5.txt"
-check_cmd "summary.tsv header" test "$(head -1 "$copy/results/summary.tsv")" = "$(printf 'version\ttest\tstatus\tartifact')"
-rm -rf "$copy"
+check() {
+    local description=$1
+    shift
+    if "$@"; then
+        printf 'ok    %s\n' "$description"
+    else
+        printf 'FAIL  %s\n' "$description"
+        fails=$((fails + 1))
+    fi
+}
 
-# 2. harness error: POST crashes -> exit 2, versions shown as error
-copy=$(fresh_copy)
-sed -i 's|^xml=\$(cat)|exit 3|' "$copy/container/mock_app.sh"
-"$copy/run_tests.sh" > "$work/stdout" 2> /dev/null; rc=$?
-expect_rc "$rc" 2; check "exit code 2 on harness error" $?
-grep -q '^1.2.5 *error' "$work/stdout"; check "crashed POST reported as error, not test failures" $?
-rm -rf "$copy"
+mkdir -p "$work/demo"
+cp -R "$ROOT/container" "$ROOT/lib" "$ROOT/examples" "$work/demo/" || exit 1
+cp "$ROOT/run_tests.sh" "$work/demo/" || exit 1
+demo="$work/demo"
 
-# 3. results never copied out of the container -> error, not a false green
-copy=$(fresh_copy)
-sed -i 's|^    cp "\$CONTAINER_DIR/results/\$version.tsv".*|    true|' "$copy/lib/test_functions.sh"
-"$copy/run_tests.sh" > "$work/stdout" 2> /dev/null; rc=$?
-expect_rc "$rc" 2; check "missing results tsv fails the run" $?
-rm -rf "$copy"
+# The container runner reports test failures in its TSV, not its exit status.
+for version in 1.2.3-release 1.2.4-release 1.2.5-release; do
+    output="$work/container-$version"
+    CONTAINER_RESULTS="$output" bash "$demo/container/run_testcases.sh" "$version"
+    rc=$?
+    check "$version container run succeeds" test "$rc" -eq 0
+    check "$version TSV matches example" cmp -s "$ROOT/examples/$version.tsv" "$output/data/$version.tsv"
+    mkdir -p "$work/extracted-$version"
+    check "$version archive extracts" tar -xzf "$output/debug/processed_xmls_$version.tar.gz" -C "$work/extracted-$version"
+    for name in Test_1.2.5_Fixed Test_1.2.4_Regression Test_Success; do
+        check "$version archive contains $name output" cmp -s \
+            "$demo/container/testcases/$name/reference_output.xml" \
+            "$work/extracted-$version/testcases/$name/reference_output.xml"
+    done
+done
 
-# 4. no test cases -> error
-copy=$(fresh_copy)
-rm -rf "$copy"/container/testcases/*
-"$copy/run_tests.sh" > "$work/stdout" 2> /dev/null; rc=$?
-expect_rc "$rc" 2; check "no test cases is an error" $?
-rm -rf "$copy"
+diff_tests=$(sed -n 's/^TEST:     //p' "$work/container-1.2.4-release/report_diff_1.2.0_to_1.2.4-release.txt")
+check "diff blocks follow test-name order" test "$diff_tests" = \
+    $'Test_1.2.4_Regression\nTest_1.2.5_Fixed'
 
-# 5. TSV helpers
-# shellcheck source=../lib/tsv.sh
+env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION bash "$demo/run_tests.sh" > "$work/stdout" 2> "$work/stderr"
+rc=$?
+check "failing versions return exit code 1" test "$rc" -eq 1
+run_dir=$(sed -n 's/^Results saved to: //p' "$work/stderr")
+check "stdout matches saved report" cmp -s "$work/stdout" "$run_dir/report.txt"
+check "summary matches example" cmp -s "$ROOT/examples/summary.tsv" "$run_dir/data/summary.tsv"
+for version in 1.2.3-release 1.2.4-release 1.2.5-release; do
+    mkdir -p "$work/host-$version"
+    check "$version host archive extracts" tar -xzf \
+        "$run_dir/debug/processed_xmls_$version.tar.gz" -C "$work/host-$version"
+    for name in Test_1.2.5_Fixed Test_1.2.4_Regression Test_Success; do
+        check "$version host archive contains $name output" cmp -s \
+            "$demo/container/testcases/$name/reference_output.xml" \
+            "$work/host-$version/testcases/$name/reference_output.xml"
+    done
+done
+for version in 1.2.3-release 1.2.4-release; do
+    path=$(awk -v v="$version" '$1 == v {print $3}' "$work/stdout")
+    check "$version report path exists" test -f "$demo/$path"
+    check "$version diff header contains only filename" test \
+        "$(head -n 1 "$demo/$path")" = "// report_diff_1.2.0_to_$version.txt"
+done
+TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.5 > "$work/stdout" 2> "$work/stderr"
+rc=$?
+check "passing version returns exit code 0" test "$rc" -eq 0
+check "passing report is correct" grep -q '^Summary: 1 passed, 0 failed$' "$work/stdout"
+
+rm "$demo/container/testcases/Test_Success/reference_output.xml"
+TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.5 > "$work/stdout" 2> "$work/stderr"
+rc=$?
+check "harness error returns exit code 2" test "$rc" -eq 2
+check "harness error appears in report" grep -q '^1.2.5-release  error' "$work/stdout"
+
 source "$ROOT/lib/tsv.sh"
 f="$work/t.tsv"
 { tsv_header; tsv_row "" "a"$'\t'"b" 'c\d'$'\n'"e" ""; } > "$f"
-tsv_read "$f" && tsv_split "${TSV_LINES[0]}" \
-    && [[ -z ${TSV_FIELDS[0]} && ${TSV_FIELDS[1]} == "a"$'\t'"b" && ${TSV_FIELDS[2]} == 'c\d'$'\n'"e" && -z ${TSV_FIELDS[3]} ]]
-check "tsv round-trip with tab/newline/backslash/empty fields" $?
-tsv_row a b > /dev/null 2>&1; expect_rc $? 1; check "tsv_row rejects wrong field count" $?
+if tsv_read "$f" && tsv_split "${TSV_LINES[0]}" \
+    && [[ -z ${TSV_FIELDS[0]} && ${TSV_FIELDS[1]} == "a"$'\t'"b" && ${TSV_FIELDS[2]} == 'c\d'$'\n'"e" && -z ${TSV_FIELDS[3]} ]]; then
+    check "TSV round-trip" true
+else
+    check "TSV round-trip" false
+fi
+tsv_row a b > /dev/null 2>&1
+check "TSV writer rejects wrong field count" test "$?" -eq 1
 { tsv_header; printf 'a\tb\tc\n'; } > "$f"
-tsv_read "$f"; expect_rc $? 1; check "tsv_read rejects short record" $?
+tsv_read "$f"
+check "TSV reader rejects short record" test "$?" -eq 1
 printf 'version\ttest\tstatus\tartifact' > "$f"
-tsv_read "$f"; expect_rc $? 1; check "tsv_read rejects missing final newline" $?
+tsv_read "$f"
+check "TSV reader rejects missing final newline" test "$?" -eq 1
 
-echo
-if (( fails == 0 )); then echo "selftest: all passed"; else echo "selftest: $fails failed"; fi
-(( fails == 0 ))
+printf '\n'
+if (( fails )); then
+    printf 'selftest: %s failed\n' "$fails"
+    exit 1
+fi
+echo "selftest: all passed"

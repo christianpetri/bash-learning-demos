@@ -9,8 +9,8 @@ parsing results programmatically.
 ## Files
 
 ### Per-Version TSV Files
-- **1.2.3-release.tsv** - Example with 1 failure (Test_Fixed_1.2.5)
-- **1.2.4-release.tsv** - Example with 2 failures (Test_Fixed_1.2.5 + Test_Regression_1.2.4)
+- **1.2.3-release.tsv** - Example with 1 failure (Test_1.2.5_Fixed)
+- **1.2.4-release.tsv** - Example with 2 failures (Test_1.2.5_Fixed + Test_1.2.4_Regression)
 - **1.2.5-release.tsv** - Example with 0 failures (all tests pass)
 
 ### Merged Summary
@@ -20,8 +20,8 @@ parsing results programmatically.
 
 ```
 version          test                   status  artifact
-1.2.4-release    Test_Fixed_1.2.5       fail    report_diff_1.2.0_to_1.2.4-release.txt
-1.2.4-release    Test_Regression_1.2.4  fail    report_diff_1.2.0_to_1.2.4-release.txt
+1.2.4-release    Test_1.2.4_Regression  fail    report_diff_1.2.0_to_1.2.4-release.txt
+1.2.4-release    Test_1.2.5_Fixed       fail    report_diff_1.2.0_to_1.2.4-release.txt
 1.2.4-release    Test_Success           pass    
 ```
 

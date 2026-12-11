@@ -56,21 +56,21 @@ f_report() {
     local diff_name="report_diff_${baseline_version}_to_${version}.txt"
     f_step "f_report: docker cp container:/results/{data/$version.tsv,$diff_name}"
     cp "$CONTAINER_DIR/results/data/$version.tsv" "$RUN_DIR/data/" || return 1
+    cp "$CONTAINER_DIR/results/debug/processed_xmls_$version.tar.gz" "$RUN_DIR/debug/" || return 1
     
     # If there's a diff report, prepend file header and formatted TSV to the diff
     if [[ -f $CONTAINER_DIR/results/$diff_name ]]; then
         {
-            # TypeScript-style file header showing path
-            printf '// %s/%s\n' "$RUN_DIR" "$diff_name"
+            printf '// %s\n' "$diff_name"
             echo
             # Add TSV header and results with nice formatting
             echo "Test Results:"
             echo "============="
-            f_format_tsv "$RUN_DIR/data/$version.tsv"
+            f_format_tsv "$RUN_DIR/data/$version.tsv" || return 1
             echo
             # Then add the full diff
-            cat "$CONTAINER_DIR/results/$diff_name"
-        } > "$RUN_DIR/$diff_name.tmp"
+            cat "$CONTAINER_DIR/results/$diff_name" || return 1
+        } > "$RUN_DIR/$diff_name.tmp" || return 1
         mv "$RUN_DIR/$diff_name.tmp" "$RUN_DIR/$diff_name" || return 1
     fi
 }
@@ -99,7 +99,7 @@ f_print_report() {
             fi
         done
     } > "$summary_tmp"
-    mv "$summary_tmp" "$RUN_DIR/data/summary.tsv" || return 1
+    mv "$summary_tmp" "$RUN_DIR/data/summary.tsv" || return 2
 
     # Build version status lines
     for version in "${VERSIONS[@]}"; do
@@ -115,7 +115,7 @@ f_print_report() {
                 vartifact=$(find "$RUN_DIR" -name "report_diff_*_to_${version}.txt" -print -quit 2>/dev/null)
                 vartifact=${vartifact##*/}
                 if [[ -n $vartifact ]]; then
-                    vartifact="results/$vartifact"
+                    vartifact="${RUN_DIR#"$BASE_DIR"/}/$vartifact"
                 fi
             else
                 vartifact=""
@@ -149,7 +149,7 @@ f_print_report() {
     
     # Write report atomically to avoid corruption if read mid-write
     printf '%s\n' "$report" > "$RUN_DIR/report.txt.tmp"
-    mv "$RUN_DIR/report.txt.tmp" "$RUN_DIR/report.txt" || return 1
+    mv "$RUN_DIR/report.txt.tmp" "$RUN_DIR/report.txt" || return 2
     printf '%s\n' "$report"
 
     # TeamCity only: show the result as the build status text.
