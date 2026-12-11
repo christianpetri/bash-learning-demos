@@ -28,5 +28,6 @@
     <shipping_contact>Jane Doe</shipping_contact>
     <shipping_method>EXPRESS</shipping_method>
     <estimated_delivery>2026-12-14</estimated_delivery>
+  </shipping_address>
   <!-- Bug in v1.2.3-v1.2.4: missing sections -->
 </purchase_order>

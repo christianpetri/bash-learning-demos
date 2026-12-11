@@ -12,6 +12,7 @@
 source "$(dirname "${BASH_SOURCE[0]}")/tsv.sh"
 
 baseline_version="1.2.0"
+declare -A UPGRADE_FAILURES=()
 
 f_step() { printf '==> %s\n' "$*" >&2; }
 
@@ -37,7 +38,7 @@ f_upgrade_app() {
 }
 
 # Runs the test cases inside the docker container (mock of docker exec):
-# /opt/run_testcases.sh generates <version>.tsv (and report_diff_<version>.txt
+# /opt/run_testcases.sh generates <version>.tsv (and report_diff_<version>_vs_baseline_<baseline>.txt
 # on failures) in /results. Returns non-zero only for harness errors.
 #
 # Note: /results is cleaned at the start of each run. Only the latest version's
@@ -53,7 +54,7 @@ f_run_testcases() {
 # Also prepends the formatted TSV header and content to the diff report for complete view.
 f_report() {
     local version=$1
-    local diff_name="report_diff_${baseline_version}_to_${version}.txt"
+    local diff_name="report_diff_${version}_vs_baseline_${baseline_version}.txt"
     f_step "f_report: docker cp container:/results/{data/$version.tsv,$diff_name}"
     cp "$CONTAINER_DIR/results/data/$version.tsv" "$RUN_DIR/data/" || return 1
     cp "$CONTAINER_DIR/results/debug/processed_xmls_$version.tar.gz" "$RUN_DIR/debug/" || return 1
@@ -107,7 +108,7 @@ f_format_tsv() {
 
 f_validate_results() {
     local version=$1 file=$2 line status artifact
-    local diff_name="report_diff_${baseline_version}_to_${version}.txt"
+    local diff_name="report_diff_${version}_vs_baseline_${baseline_version}.txt"
     RESULT_STATUS=passed
     RESULT_ARTIFACT=""
     if ! tsv_read "$file"; then
@@ -152,13 +153,17 @@ f_validate_results() {
 # Generates final report and summary from all per-version TSVs.
 # All report generation happens on the host (locally), not in the container.
 f_print_report() {
-    local version vstatus vartifact width report="" rows=() valid_versions=()
-    local vpassed=0 vfailed=0 report_error=0
+    local version vstatus vartifact width report="" summary rows=() valid_versions=()
+    local vpassed=0 vfailed=0 verror=0 report_error=0
     local summary_tmp="$RUN_DIR/data/summary.tsv.tmp"
 
     # Build version status lines
     for version in "${VERSIONS[@]}"; do
-        if ! f_validate_results "$version" "$RUN_DIR/data/$version.tsv"; then
+        if [[ ${UPGRADE_FAILURES[$version]:-} == 1 ]]; then
+            vstatus=error
+            vartifact=""
+            report_error=1
+        elif ! f_validate_results "$version" "$RUN_DIR/data/$version.tsv"; then
             vstatus=error
             vartifact=""
             report_error=1
@@ -169,8 +174,12 @@ f_print_report() {
         fi
         case $vstatus in
             passed) vpassed=$((vpassed + 1)) ;;
-            *)      vfailed=$((vfailed + 1)) ;;
+            failed) vfailed=$((vfailed + 1)) ;;
+            error)  verror=$((verror + 1)) ;;
         esac
+        if [[ ${UPGRADE_FAILURES[$version]:-} == 1 ]]; then
+            vstatus="error (upgrade failed)"
+        fi
         rows+=("$version"$'\t'"$vstatus"$'\t'"$vartifact")
     done
 
@@ -194,11 +203,13 @@ f_print_report() {
             report+=$(printf '%-*s  %s' "$width" "$version" "$vstatus")$'\n'
         fi
     done
-    report+=$'\n'"Summary: $vpassed passed, $vfailed failed"
+    summary="$vpassed passed, $vfailed failed"
+    (( verror )) && summary+=", $verror error"
+    report+=$'\n'"Summary: $summary"
     report+=$'\n\n'"─────────────────────────────────────"
     report+=$'\n'"Artifacts:"
     report+=$'\n'"  data/          Structured test results (TSV format)"
-    report+=$'\n'"  debug/         Full XML archives for manual inspection"
+    report+=$'\n'"  debug/         Input and processed XML archives for manual inspection"
     report+=$'\n'"  report_diff_*  Unified diffs for failed tests"
     
     # Write report atomically to avoid corruption if read mid-write
@@ -208,7 +219,7 @@ f_print_report() {
 
     # TeamCity only: show the result as the build status text.
     if [[ -n "${TEAMCITY_VERSION:-}" ]]; then
-        echo "##teamcity[buildStatus text='$vpassed passed, $vfailed failed']"
+        echo "##teamcity[buildStatus text='$summary']"
     fi
 
     (( report_error )) && return 2

@@ -45,13 +45,18 @@ for version in 1.2.3-release 1.2.4-release 1.2.5-release; do
         check "$version archive contains $name output" cmp -s \
             "$demo/container/testcases/$name/$file" \
             "$work/extracted-$version/testcases/$name/$file"
+        check "$version archive contains $name input" cmp -s \
+            "$demo/container/testcases/$name/input.xml" \
+            "$work/extracted-$version/testcases/$name/input.xml"
     done
 done
 
-diff_report="$work/container-1.2.4-release/report_diff_1.2.0_to_1.2.4-release.txt"
+diff_report="$work/container-1.2.4-release/report_diff_1.2.4-release_vs_baseline_1.2.0.txt"
 check "diff removes baseline tax" grep -Fxq -- '-  <tax>9.60</tax>' "$diff_report"
 check "diff adds simulated regression tax" grep -Fxq -- '+  <tax>12.00</tax>' "$diff_report"
-diff_tests=$(sed -n 's/^TEST:     //p' "$work/container-1.2.4-release/report_diff_1.2.0_to_1.2.4-release.txt")
+check "diff legend describes context prefix" grep -Fxq '   leading space: unchanged line (context)' "$diff_report"
+check "diff legend distinguishes file headers" grep -Fxq '   --- and +++ identify files; @@ identifies a diff hunk' "$diff_report"
+diff_tests=$(sed -n 's/^TEST:     //p' "$diff_report")
 check "diff blocks follow test-name order" test "$diff_tests" = \
     $'Test_1.2.4_Regression\nTest_1.2.5_Fixed'
 
@@ -70,13 +75,16 @@ for version in 1.2.3-release 1.2.4-release 1.2.5-release; do
         check "$version host archive contains $name output" cmp -s \
             "$demo/container/testcases/$name/$file" \
             "$work/host-$version/testcases/$name/$file"
+        check "$version host archive contains $name input" cmp -s \
+            "$demo/container/testcases/$name/input.xml" \
+            "$work/host-$version/testcases/$name/input.xml"
     done
 done
 for version in 1.2.3-release 1.2.4-release; do
     path=$(awk -v v="$version" '$1 == v {print $3}' "$work/stdout")
     check "$version report path exists" test -f "$demo/$path"
     check "$version diff header contains only filename" test \
-        "$(head -n 1 "$demo/$path")" = "// report_diff_1.2.0_to_$version.txt"
+        "$(head -n 1 "$demo/$path")" = "// report_diff_${version}_vs_baseline_1.2.0.txt"
 done
 
 for version in 1.2.0-release 1.2.2-release 1.2.6-release 11.2.40-release; do
@@ -108,7 +116,7 @@ CONTAINER_RESULTS="$work/reused" bash "$demo/container/run_testcases.sh" 1.2.5-r
 rc=$?
 check "owned results directory can be reused" test "$rc" -eq 0
 check "old generated results are removed" test ! -e "$work/reused/data/1.2.4-release.tsv" \
-    -a ! -e "$work/reused/report_diff_1.2.0_to_1.2.4-release.txt"
+    -a ! -e "$work/reused/report_diff_1.2.4-release_vs_baseline_1.2.0.txt"
 check "unrelated file in owned directory is preserved" test -f "$work/reused/unrelated"
 
 for n in 1 2; do
@@ -137,6 +145,7 @@ printf 'not a valid TSV\n' > "$work/malformed/data/1.2.5-release.tsv"
 rc=$?
 check "malformed results return harness error" test "$rc" -eq 2
 check "malformed results are not reported as passed" grep -q '^1.2.5-release  error' "$work/malformed.out"
+check "harness errors are counted separately" grep -Fxq 'Summary: 0 passed, 0 failed, 1 error' "$work/malformed.out"
 
 for bad_case in unknown missing-diff; do
     {
@@ -144,7 +153,7 @@ for bad_case in unknown missing-diff; do
         if [[ $bad_case == unknown ]]; then
             printf '1.2.5-release\tTest_Success\tunexpected\t\n'
         else
-            printf '1.2.5-release\tTest_Success\tfail\treport_diff_1.2.0_to_1.2.5-release.txt\n'
+            printf '1.2.5-release\tTest_Success\tfail\treport_diff_1.2.5-release_vs_baseline_1.2.0.txt\n'
         fi
     } > "$work/malformed/data/1.2.5-release.tsv"
     (
@@ -167,10 +176,61 @@ rc=$?
 check "failure report works without column" test "$rc" -eq 1
 check "failure report is produced without column" grep -q '^1.2.4-release  failed' "$work/minimal.out"
 
+(
+    COPY_FAILURE_MARKER="$work/setup-failed"
+    export COPY_FAILURE_MARKER
+    # shellcheck disable=SC2329 # The child script invokes this exported function.
+    cp() {
+        if [[ ${1:-} == -r && ! -e $COPY_FAILURE_MARKER ]]; then
+            : > "$COPY_FAILURE_MARKER"
+            echo "simulated container copy failure" >&2
+            return 1
+        fi
+        command cp "$@"
+    }
+    export -f cp
+    env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION bash "$demo/run_tests.sh" 1.2.4 1.2.5
+) > "$work/setup.out" 2> "$work/setup.err"
+rc=$?
+check "container setup failure returns harness error" test "$rc" -eq 2
+check "container setup failure appears in report" grep -q '^1.2.4-release  error' "$work/setup.out"
+check "later version runs after setup failure" grep -q '^1.2.5-release  passed' "$work/setup.out"
+check "setup failure is counted separately" grep -Fxq 'Summary: 1 passed, 0 failed, 1 error' "$work/setup.out"
+setup_run_dir=$(sed -n 's/^Results saved to: //p' "$work/setup.err")
+check "setup failure report is saved" cmp -s "$work/setup.out" "$setup_run_dir/report.txt"
+
+(
+    # shellcheck disable=SC2329 # The child script invokes this exported function.
+    printf() {
+        if [[ ${1:-} == '==> %s\n' && ${2:-} == 'f_upgrade_app: upgrade the app to 1.2.4-release' ]]; then
+            return 1
+        fi
+        # shellcheck disable=SC2059 # Preserve the intercepted printf arguments.
+        builtin printf "$@"
+    }
+    export -f printf
+    env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION bash "$demo/run_tests.sh" 1.2.4 1.2.5
+) > "$work/upgrade.out" 2> "$work/upgrade.err"
+rc=$?
+check "upgrade failure returns harness error" test "$rc" -eq 2
+check "upgrade failure reason appears in report" grep -Fxq '1.2.4-release  error (upgrade failed)' "$work/upgrade.out"
+check "failed upgrade skips its tests" test "$(grep -c 'f_run_testcases:.*1.2.4-release' "$work/upgrade.err" || :)" -eq 0
+check "later version runs after upgrade failure" grep -q '^1.2.5-release  passed' "$work/upgrade.out"
+check "upgrade failure is counted separately" grep -Fxq 'Summary: 1 passed, 0 failed, 1 error' "$work/upgrade.out"
+upgrade_run_dir=$(sed -n 's/^Results saved to: //p' "$work/upgrade.err")
+check "upgrade failure report is saved" cmp -s "$work/upgrade.out" "$upgrade_run_dir/report.txt"
+
 TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.5 > "$work/stdout" 2> "$work/stderr"
 rc=$?
 check "passing version returns exit code 0" test "$rc" -eq 0
 check "passing report is correct" grep -q '^Summary: 1 passed, 0 failed$' "$work/stdout"
+
+mv "$demo/container/testcases/Test_Success/input.xml" "$work/success-input.xml"
+CONTAINER_RESULTS="$work/missing-input" bash "$demo/container/run_testcases.sh" 1.2.5-release \
+    > "$work/missing-input.out" 2> "$work/missing-input.err"
+check "missing archive input returns an error" test "$?" -ne 0
+check "missing archive input is reported" grep -q 'missing input, baseline, or simulated output' "$work/missing-input.err"
+mv "$work/success-input.xml" "$demo/container/testcases/Test_Success/input.xml"
 
 rm "$demo/container/testcases/Test_Success/reference_output.xml"
 TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.5 > "$work/stdout" 2> "$work/stderr"

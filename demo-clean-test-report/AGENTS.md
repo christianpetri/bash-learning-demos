@@ -18,9 +18,10 @@ version          test                   status  artifact
 ```
 Diff Legend:
 ============
--  line exists only in baseline (expected version)
-+  line exists only in actual version under test
-   (no prefix) lines identical in both versions (context)
+-  line removed from baseline (expected version)
++  line added in actual version under test
+   leading space: unchanged line (context)
+   --- and +++ identify files; @@ identifies a diff hunk
 ```
 
 These are standard unified diffs (`diff -u` style).
@@ -40,7 +41,7 @@ BASELINE: <baseline_version>  →  ACTUAL: <version_under_test>
 ## How to Interpret Diffs
 - Lines starting with `-` exist in the baseline (expected) but are missing or different in the actual version.
 - Lines starting with `+` exist in the actual version under test but are missing or different in the baseline.
-- Lines with no prefix are identical context.
+- Lines beginning with a space are identical context; `---`, `+++`, and `@@` are diff headers.
 - When a test has status `fail`, the usual goal is to make the actual version match the baseline.
 - Always read the `TEST` / `BASELINE` / `ACTUAL` headers before analyzing the diff content.
 - Do not assume the reader already knows unified diffs; the legend above is authoritative.
@@ -60,9 +61,9 @@ BASELINE: <baseline_version>  →  ACTUAL: <version_under_test>
 
 ## Reading a Report File
 
-**Example: `report_diff_1.2.0_to_1.2.4-release.txt`**
+**Example: `report_diff_1.2.4-release_vs_baseline_1.2.0.txt`**
 
-The filename format is: `report_diff_<baseline>_to_<version_tested>.txt`
+The filename format is: `report_diff_<version_tested>_vs_baseline_<baseline>.txt`
 
 This means:
 - Baseline (expected): 1.2.0

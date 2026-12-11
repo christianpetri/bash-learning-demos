@@ -78,7 +78,7 @@ for old_file in "$out_dir"/data/*.tsv "$out_dir"/debug/processed_xmls_*.tar.gz "
     rm -- "$old_file" || exit 1
 done
 tsv="$out_dir/data/$version.tsv"
-diff_name="report_diff_${baseline_version}_to_${version}.txt"
+diff_name="report_diff_${version}_vs_baseline_${baseline_version}.txt"
 diff_file="$out_dir/$diff_name"
 
 test_dirs=("$here"/testcases/*/)
@@ -94,7 +94,7 @@ trap 'rm -f "$one_diff" "$header_file" "$diffs_file" "$tsv.tmp" "$diff_file.tmp"
 
 tsv_header > "$tsv.tmp"
 failed=0
-processed_files=()
+archive_files=()
 
 # Start with version header and test results (for diff report only)
 {
@@ -142,13 +142,13 @@ for dir in "${test_dirs[@]}"; do
             ;;
     esac
 
-    if [[ -f "$dir/reference.xml" && -f "$processed_to_use" ]]; then
-        processed_files+=("testcases/$name/${processed_to_use##*/}")
+    if [[ -f "$dir/input.xml" && -f "$dir/reference.xml" && -f "$processed_to_use" ]]; then
+        archive_files+=("testcases/$name/input.xml" "testcases/$name/${processed_to_use##*/}")
         diff -u --label "reference/$name.xml" --label "processed/$version/$name.xml" \
             "$dir/reference.xml" "$processed_to_use" > "$one_diff"
         rc=$?
     else
-        echo "ERROR: missing baseline or simulated output for $name" >&2
+        echo "ERROR: missing input, baseline, or simulated output for $name" >&2
         exit 1
     fi
     
@@ -186,9 +186,10 @@ if (( failed )); then
         # Add diff legend
         printf 'Diff Legend:\n'
         printf '============\n'
-        printf -- '-  line exists only in baseline (expected version %s)\n' "$baseline_version"
-        printf '+  line exists only in actual version under test (%s)\n' "$version"
-        printf '   (no prefix) lines identical in both versions (context)\n'
+        printf -- '-  line removed from baseline (expected version %s)\n' "$baseline_version"
+        printf '+  line added in actual version under test (%s)\n' "$version"
+        printf '   leading space: unchanged line (context)\n'
+        printf '   --- and +++ identify files; @@ identifies a diff hunk\n'
         printf '\n'
         # Then append all test diffs
         cat "$diffs_file"
@@ -198,8 +199,8 @@ fi
 # TSV file (unchanged from original)
 mv "$tsv.tmp" "$tsv" || exit 1
 
-# Archive the simulated processed XML selected for each test.
-tar czf "$out_dir/debug/processed_xmls_$version.tar.gz" -C "$here" -- "${processed_files[@]}" || {
+# Archive each input and its selected simulated processed XML.
+tar czf "$out_dir/debug/processed_xmls_$version.tar.gz" -C "$here" -- "${archive_files[@]}" || {
     echo "failed to create processed XML archive for $version" >&2
     exit 1
 }

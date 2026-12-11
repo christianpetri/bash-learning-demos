@@ -26,8 +26,8 @@ One line per version, aligned columns, fixed vocabulary, artifact path only when
 
 ```
 version        status  report
-1.2.3-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.0_to_1.2.3-release.txt
-1.2.4-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.0_to_1.2.4-release.txt
+1.2.3-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.3-release_vs_baseline_1.2.0.txt
+1.2.4-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.4-release_vs_baseline_1.2.0.txt
 1.2.5-release  passed
 
 Summary: 1 passed, 2 failed
@@ -36,7 +36,8 @@ Summary: 1 passed, 2 failed
 **Key properties:**
 - `passed`: all tests passed | `failed`: at least one test failed | `error`: harness problem
 - The summary counts **versions**. Per-test results are in `results/run_TIMESTAMP/data/summary.tsv` (one row per test).
-- Failing tests and their diffs are listed in `report_diff_<version>.txt`.
+- Harness errors are counted separately from test failures.
+- Failing tests and their diffs are listed in `report_diff_<version>_vs_baseline_<baseline>.txt`.
 - **Plain text, no colour or per-step timing lines** — paste it into a chat, ticket or mail.
 
 ## Principles
@@ -44,10 +45,10 @@ Summary: 1 passed, 2 failed
 1. **The final report is the primary artifact.** It is short, printed to stdout
    and saved to `results/run_TIMESTAMP/report.txt`.
 
-2. **Large diffs stay as separate files.** Only failing versions get a `report_diff_<version>.txt`
+2. **Large diffs stay as separate files.** Only failing versions get a `report_diff_<version>_vs_baseline_<baseline>.txt`
    file containing the diffs. The main report shows the relative path to that file.
-   Processed XMLs are archived separately in `debug/` (the demo archives the
-   selected simulated output fixture for each test).
+   XMLs are archived separately in `debug/` (the demo archives each original
+   input and its selected simulated output fixture).
 
 3. **TSV summary for structured analysis.** `results/run_TIMESTAMP/data/summary.tsv` has columns
    `version test status artifact` (no timing columns). TSV escaping handles all
@@ -114,8 +115,8 @@ results/run_YYYYMMDD_HHMMSS_XXXXXX/
 **Example report excerpt:**
 ```
 version        status  report
-1.2.3-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.0_to_1.2.3-release.txt
-1.2.4-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.0_to_1.2.4-release.txt
+1.2.3-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.3-release_vs_baseline_1.2.0.txt
+1.2.4-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.4-release_vs_baseline_1.2.0.txt
 1.2.5-release  passed
 
 Summary: 1 passed, 2 failed
@@ -174,7 +175,9 @@ is written atomically.
 **Exit codes:**
 - `0` — all versions passed
 - `1` — at least one test failed
-- `2` — harness error (upgrade, container setup, test run, or results copy failed)
+- `2` — harness error (upgrade, container setup, test run, or results copy failed).
+  Per-version errors are reported separately, and remaining versions still run.
+  If an upgrade fails, its tests are skipped and the report says `error (upgrade failed)`.
 
 ## Mock Container
 
@@ -187,8 +190,8 @@ is written atomically.
 
 2. Output:
    - `<version>.tsv` (always) with columns: version, test, status, artifact
-   - `report_diff_<baseline>_to_<version>.txt` (only if failures)
-   - `debug/processed_xmls_<version>.tar.gz` (simulated processed XMLs)
+   - `report_diff_<version>_vs_baseline_<baseline>.txt` (only if failures)
+   - `debug/processed_xmls_<version>.tar.gz` (original inputs and simulated processed XMLs)
 
 The baseline version is defined in `container/run_testcases.sh` as `baseline_version="1.2.0"`.
 

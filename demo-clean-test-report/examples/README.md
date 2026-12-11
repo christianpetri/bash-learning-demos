@@ -20,8 +20,8 @@ parsing results programmatically.
 
 ```
 version          test                   status  artifact
-1.2.4-release    Test_1.2.4_Regression  fail    report_diff_1.2.0_to_1.2.4-release.txt
-1.2.4-release    Test_1.2.5_Fixed       fail    report_diff_1.2.0_to_1.2.4-release.txt
+1.2.4-release    Test_1.2.4_Regression  fail    report_diff_1.2.4-release_vs_baseline_1.2.0.txt
+1.2.4-release    Test_1.2.5_Fixed       fail    report_diff_1.2.4-release_vs_baseline_1.2.0.txt
 1.2.4-release    Test_Success           pass    
 ```
 

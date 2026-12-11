@@ -42,7 +42,7 @@ inside an owned directory are preserved.
 **Inside the container**, the script writes to `/results/`:
 - `/results/data/<version>.tsv` — test results (one row per test)
 - `/results/report_diff_*.txt` — diffs (only if failures detected)
-- `/results/debug/processed_xmls_<version>.tar.gz` — simulated processed XMLs
+- `/results/debug/processed_xmls_<version>.tar.gz` — original inputs and simulated processed XMLs
 
 **On the host**, the `f_report()` function extracts these via `docker cp`:
 ```bash
@@ -129,7 +129,7 @@ The container's `run_testcases.sh` generates these in `/results`:
 /results/data/<version>.tsv                        # TSV: version, test, status, artifact
 
 # Only if failures
-/results/report_diff_1.2.0_to_<version>.txt       # Unified diffs
+/results/report_diff_<version>_vs_baseline_1.2.0.txt  # Unified diffs
 ```
 
 **These are copied out by the host later** (via `f_report` in the host's `run_tests.sh`):
@@ -144,7 +144,7 @@ CONTAINER_RESULTS=/results bash /opt/run_testcases.sh 1.2.5-release
 
 # Check results (inside container)
 cat /results/data/1.2.5-release.tsv                     # Summary (always)
-cat /results/report_diff_1.2.0_to_1.2.5-release.txt    # Diffs (if failures)
+cat /results/report_diff_1.2.5-release_vs_baseline_1.2.0.txt  # Diffs (if failures)
 
 # After container stops, the host copies these out to timestamped folders
 ```

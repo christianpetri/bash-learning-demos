@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts the app, then per version: upgrade, run test cases, fetch results.
 # The final report goes to stdout (and results/report.txt); step logs go to stderr.
-# Artifacts (results/): report.txt, summary.tsv, report_diff_<version>.txt per failing version.
+# Artifacts (results/): report.txt, summary.tsv, report_diff_<version>_vs_baseline_<baseline>.txt.
 # Exit code: 0 all passed, 1 some test failed, 2 harness error (upgrade/tests/results).
 #
 # Usage: run_tests.sh [snapshot|release] <versions>...
@@ -87,10 +87,15 @@ harness_error=0
 for version in "${VERSIONS[@]}"; do
     if ! f_upgrade_app "$version"; then
         echo "error: upgrade failed for $version" >&2
+        UPGRADE_FAILURES["$version"]=1
         harness_error=1
         continue
     fi
-    f_setup_container || exit 2
+    if ! f_setup_container; then
+        echo "error: container setup failed for $version" >&2
+        harness_error=1
+        continue
+    fi
     if ! f_run_testcases "$version"; then
         echo "error: f_run_testcases failed for $version" >&2
         harness_error=1
