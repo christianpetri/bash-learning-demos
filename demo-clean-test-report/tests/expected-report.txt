@@ -1,0 +1,6 @@
+version  status  report
+1.2.3    failed  results/report_diff_1.2.3.txt
+1.2.4    failed  results/report_diff_1.2.4.txt
+1.2.5    passed
+
+Summary: 1 passed, 2 failed

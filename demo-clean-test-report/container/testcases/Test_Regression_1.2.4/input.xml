@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<raw_data>
+  <invoice_id>77</invoice_id>
+  <amount>120.00</amount>
+  <currency>USD</currency>
+  <tax_rate>0.08</tax_rate>
+  <status>RECEIVED</status>
+</raw_data>

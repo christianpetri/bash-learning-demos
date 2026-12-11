@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Starts the app, then per version: upgrade, run test cases, fetch results.
+# The final report goes to stdout (and results/report.txt); step logs go to stderr.
+# Artifacts (results/): report.txt, summary.tsv, report_diff_<version>.txt per failing version.
+# Exit code: 0 all passed, 1 some test failed, 2 harness error (upgrade/tests/results).
+#
+# Usage: run_tests.sh [snapshot|release] <versions>...
+#   run_tests.sh 1.2.3 1.2.4                → test 1.2.3-release, 1.2.4-release
+#   run_tests.sh release 1.2.3 1.2.4        → test 1.2.3-release, 1.2.4-release
+#   run_tests.sh snapshot 1.2.3 1.2.4       → test 1.2.3-snapshot, 1.2.4-snapshot
+#
+# -e is deliberately off: every step's status is checked explicitly so that one
+# broken version is reported as an error and the remaining versions still run.
+set -uo pipefail
+
+BASE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$BASE_DIR" || exit 2
+RESULTS_DIR="$BASE_DIR/results"
+export BASE_DIR RESULTS_DIR
+CONTAINER_DIR=$(mktemp -d)   # simulates the container filesystem
+trap 'rm -rf "$CONTAINER_DIR"' EXIT
+
+# shellcheck source=lib/test_functions.sh
+source lib/test_functions.sh
+
+# Parse mode (snapshot|release, default release)
+MODE=release
+if [[ ${1:-} == @(snapshot|release) ]]; then
+    MODE=$1
+    shift
+fi
+
+# Build version list from remaining arguments, or use defaults
+if (( $# == 0 )); then
+    # Default versions for quick demo
+    VERSIONS=("1.2.3-$MODE" "1.2.4-$MODE" "1.2.5-$MODE")
+else
+    VERSIONS=()
+    while (( $# > 0 )); do
+        # Don't double-suffix if the version already ends with -snapshot or -release
+        if [[ $1 == *-@(snapshot|release) ]]; then
+            VERSIONS+=("$1")
+        else
+            VERSIONS+=("$1-$MODE")
+        fi
+        shift
+    done
+fi
+
+# Versions end up in file names; reject anything unexpected.
+for version in "${VERSIONS[@]}"; do
+    if [[ ! $version =~ ^[A-Za-z0-9._\-]+$ ]]; then
+        echo "invalid version: '$version'" >&2
+        exit 2
+    fi
+done
+
+# Determine run folder: on TeamCity use current results/, on local use timestamped folder
+if [[ -n "${TEAMCITY_BUILD_ID:-}" ]]; then
+    # TeamCity: use results/ directly (CI cleans workspace between builds)
+    # Clean before creating to avoid race condition
+    rm -rf "${RESULTS_DIR:?}"/*
+    RUN_DIR="$RESULTS_DIR"
+    mkdir -p "$RUN_DIR/data" "$RUN_DIR/debug"
+else
+    # Local: archive old runs with timestamp (1-second granularity)
+    # TODO: consider using mktemp -d for better uniqueness if same-second reruns are common
+    TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+    RUN_DIR="$RESULTS_DIR/run_$TIMESTAMP"
+    mkdir -p "$RUN_DIR/data" "$RUN_DIR/debug"
+fi
+
+export RUN_DIR
+
+f_start_app
+f_setup_app
+
+for version in "${VERSIONS[@]}"; do
+    f_upgrade_app "$version"
+    f_setup_container || exit 2
+    f_run_testcases "$version" || echo "warning: f_run_testcases failed for $version" >&2
+    f_report "$version" || echo "warning: f_report failed for $version" >&2
+done
+
+f_print_report
+
+# On local runs, show where results were saved
+if [[ -z "${TEAMCITY_BUILD_ID:-}" ]]; then
+    echo "Results saved to: $RUN_DIR" >&2
+fi

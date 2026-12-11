@@ -1,0 +1,28 @@
+# Results directory: exclude run outputs, keep structure and examples
+results/*
+!results/.gitkeep
+
+# Exclude timestamped runs (local/CI output)
+results/run_*/
+
+# Exclude per-run timestamp directories (kept locally only)
+!results/run_demo_example/
+
+# Container results: exclude transient files, keep example diffs
+container/results/*
+!container/results/.gitkeep
+!container/results/data/.gitkeep
+!container/results/debug/.gitkeep
+!container/results/report_diff_*.txt
+
+# Exclude compressed archives
+*.tar.gz
+
+# Example TSVs for documentation (not generated)
+!examples/
+!examples/*.tsv
+!examples/README.md
+
+# Exclude all runtime TSVs except examples
+*.tsv
+!examples/*.tsv

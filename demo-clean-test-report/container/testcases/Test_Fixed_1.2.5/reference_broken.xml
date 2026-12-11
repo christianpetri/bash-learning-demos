@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<purchase_order>
+  <header>
+    <order_id>PO-2026-12345</order_id>
+    <order_date>2026-12-11</order_date>
+    <status>CONFIRMED</status>
+    <priority>HIGH</priority>
+    <customer_id>CUST-001</customer_id>
+    <customer_name>ACME Corporation</customer_name>
+    <customer_email>orders@acmecorp.com</customer_email>
+  </header>
+
+  <billing_address>
+    <street_line_1>123 Business Avenue</street_line_1>
+    <city>New York</city>
+    <state>NY</state>
+    <zip_code>10001</zip_code>
+    <country>United States</country>
+    <billing_contact>John Smith</billing_contact>
+  </billing_address>
+
+  <shipping_address>
+    <street_line_1>456 Industrial Park</street_line_1>
+    <city>Newark</city>
+    <state>NJ</state>
+    <zip_code>07102</zip_code>
+    <country>United States</country>
+    <shipping_contact>Jane Doe</shipping_contact>
+    <shipping_method>EXPRESS</shipping_method>
+    <estimated_delivery>2026-12-14</estimated_delivery>
+  <!-- Bug in v1.2.3-v1.2.4: missing sections -->
+</purchase_order>

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<raw_data>
+  <order_id>PO-2026-12345</order_id>
+  <order_date>2026-12-11</order_date>
+  <customer_id>CUST-001</customer_id>
+  <customer_name>ACME Corporation</customer_name>
+  <customer_email>orders@acmecorp.com</customer_email>
+  <priority>HIGH</priority>
+  <billing_street>123 Business Avenue</billing_street>
+  <billing_city>New York</billing_city>
+  <billing_state>NY</billing_state>
+  <billing_zip>10001</billing_zip>
+  <billing_country>United States</billing_country>
+  <billing_contact>John Smith</billing_contact>
+  <shipping_street>456 Industrial Park</shipping_street>
+  <shipping_city>Newark</shipping_city>
+  <shipping_state>NJ</shipping_state>
+  <shipping_zip>07102</shipping_zip>
+  <shipping_country>United States</shipping_country>
+  <shipping_contact>Jane Doe</shipping_contact>
+  <item_1_product_id>PROD-10001</item_1_product_id>
+  <item_1_product_name>Industrial Widget Type A</item_1_product_name>
+  <item_1_sku>IWT-A-001-BLK</item_1_sku>
+  <item_1_quantity>50</item_1_quantity>
+  <item_1_unit_price>29.99</item_1_unit_price>
+  <item_2_product_id>PROD-10002</item_2_product_id>
+  <item_2_product_name>Industrial Widget Type B</item_2_product_name>
+  <item_2_sku>IWT-B-002-SLV</item_2_sku>
+  <item_2_quantity>30</item_2_quantity>
+  <item_2_unit_price>44.50</item_2_unit_price>
+  <subtotal>2617.80</subtotal>
+  <tax_rate>0.08</tax_rate>
+  <shipping_cost>50.00</shipping_cost>
+  <sales_rep_id>SALES-001</sales_rep_id>
+  <sales_rep_name>Alice Johnson</sales_rep_name>
+</raw_data>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Test: Test_POST_XML - Basic POST
+  Validates minimal XML processing (ping/pong)
+  Reference: See Test_Large_Diff/expected.xml for full reference v1.2.0
+-->
+<ping>
+  <id>1</id>
+  <status>SUCCESS</status>
+</ping>

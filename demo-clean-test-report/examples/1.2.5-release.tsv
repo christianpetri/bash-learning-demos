@@ -1,0 +1,4 @@
+version	test	status	artifact
+1.2.5-release	Test_Fixed_1.2.5	pass	
+1.2.5-release	Test_Regression_1.2.4	pass	
+1.2.5-release	Test_Success	pass	

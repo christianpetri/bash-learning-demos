@@ -1,0 +1,27 @@
+# LLM Session Notes and Working Files
+.llm/
+*.llm
+
+# Generated Test Results
+demo-clean-test-report/results/
+demo-clean-test-report/results/*.txt
+demo-clean-test-report/results/*.tsv
+
+# System Files
+.DS_Store
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# IDE
+*.iml
+.classpath
+.project
+
+# Temporary Files
+*.tmp
+*.temp
+.tmp/
+.llm/

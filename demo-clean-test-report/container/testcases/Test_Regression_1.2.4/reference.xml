@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<invoice id="77">
+  <total>120.00</total>
+  <currency>USD</currency>
+  <tax>9.60</tax>
+  <final_total>129.60</final_total>
+  <status>CONFIRMED</status>
+</invoice>
