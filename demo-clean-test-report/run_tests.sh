@@ -110,6 +110,7 @@ done
 
 f_print_report
 report_status=$?
+find "$RUN_DIR" -type d -empty -delete
 
 # On local runs, show where results were saved
 if [[ -z "${TEAMCITY_BUILD_ID:-}" ]]; then

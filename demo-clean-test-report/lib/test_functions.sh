@@ -23,6 +23,7 @@ f_start_app() {
 # Sets up the container by copying the test harness (run_testcases.sh, tsv_write.sh, testcases/).
 f_setup_container() {
     f_step "f_setup_container: docker cp container/ into the app container"
+    rm -rf "$CONTAINER_DIR/opt" "$CONTAINER_DIR/results"
     mkdir -p "$CONTAINER_DIR/opt" "$CONTAINER_DIR/results" || return 1
     cp -r "$BASE_DIR/container/." "$CONTAINER_DIR/opt/" || return 1
     chmod +x "$CONTAINER_DIR/opt"/*.sh || return 1
@@ -52,28 +53,73 @@ f_run_testcases() {
 
 # Copies the results of one version out of the container (mock of docker cp).
 # Also prepends the formatted TSV header and content to the diff report for complete view.
+# Also prepends a header + the formatted TSV so the diff report is self-contained.
 f_report() {
-    local version=$1
-    local diff_name="report_diff_${version}_vs_baseline_${baseline_version}.txt"
-    f_step "f_report: docker cp container:/results/{data/$version.tsv,$diff_name}"
-    cp "$CONTAINER_DIR/results/data/$version.tsv" "$RUN_DIR/data/" || return 1
-    cp "$CONTAINER_DIR/results/debug/processed_xmls_$version.tar.gz" "$RUN_DIR/debug/" || return 1
-    
-    # If there's a diff report, prepend file header and formatted TSV to the diff
-    if [[ -f $CONTAINER_DIR/results/$diff_name ]]; then
+  local version="${1}"
+
+  # -------------------------------------------------------------------------
+  # Define all source and destination paths once.
+  # src_* = inside the (mocked) container
+  # dst_* = on the host, under $RUN_DIR
+  # -------------------------------------------------------------------------
+  local src_dir="${CONTAINER_DIR}/results"
+  local dst_dir="${RUN_DIR}"
+
+  local src_tsv="${src_dir}/data/test_result.tsv"
+  local dst_tsv="${dst_dir}/data/${version}.tsv"
+
+  local src_tar="${src_dir}/debug/processed_xmls.tar.gz"
+  local dst_tar="${dst_dir}/debug/processed_xmls_${version}.tar.gz"
+
+  local src_diff="${src_dir}/report_diff.txt"
+  local dst_diff="${dst_dir}/report_diff_${version}.txt"
+
+  # Destination dirs should already have been created earlier
+  if [[ ! -d ${dst_dir}/data || ! -d ${dst_dir}/debug ]]; then
+    echo "Required destination directories missing under ${dst_dir}" >&2
+    return 1
+  fi
+
+  f_step "f_report: docker cp container:/results/data/test_result.tsv ${dst_tsv}"
+
+  # -------------------------------------------------------------------------
+  # Copy the result files out.
+  # TSV is mandatory.
+  # Tar is mandatory.
+  # Diff report is optional.
+  # -------------------------------------------------------------------------
+  if ! cp "${src_tsv}" "${dst_tsv}"; then
+    echo "Failed to copy test results TSV" >&2
+    return 1
+  fi
+
+  cp "${src_tar}" "${dst_tar}" || return 1
+
+  # Diff report is optional — only copy and enrich when it exists
+  if [[ -f ${src_diff} ]]; then
+    cp "${src_diff}" "${dst_diff}" || return 1
+    # Enrich the diff report:
+    #   1. write a small header that names the file
+    #   2. add a nicely formatted copy of the TSV results
+    #   3. append the original diff content
+    # Write to .tmp first, then move into place (atomic replace).
+    if [[ -f ${dst_diff} ]]; then
         {
-            printf '// %s\n' "$diff_name"
-            echo
-            # Add TSV header and results with nice formatting
-            echo "Test Results:"
-            echo "============="
-            f_format_tsv "$RUN_DIR/data/$version.tsv" || return 1
-            echo
-            # Then add the full diff
-            cat "$CONTAINER_DIR/results/$diff_name" || return 1
-        } > "$RUN_DIR/$diff_name.tmp" || return 1
-        mv "$RUN_DIR/$diff_name.tmp" "$RUN_DIR/$diff_name" || return 1
+        printf '// %s\n' "$(basename "${dst_diff}")"
+        echo
+        echo "Test Results:"
+        echo "============="
+         if [[ ! -f ${dst_diff} ]]; then
+            echo "ALARM"
+         fi
+        f_format_tsv "${dst_tsv}" || return 1
+        echo
+        cat "${dst_diff}" || return 1
+        } > "${dst_diff}.tmp" || return 1
+
+        mv "${dst_diff}.tmp" "${dst_diff}" || return 1
     fi
+  fi
 }
 
 # Display-only: control characters would break the human report layout.
@@ -107,8 +153,11 @@ f_format_tsv() {
 }
 
 f_validate_results() {
-    local version=$1 file=$2 line status artifact
-    local diff_name="report_diff_${version}_vs_baseline_${baseline_version}.txt"
+    local version file line status artifact
+    version=$1
+    file=$2
+
+    local diff_name="report_diff_${version}.txt"
     RESULT_STATUS=passed
     RESULT_ARTIFACT=""
     if ! tsv_read "$file"; then
@@ -135,7 +184,7 @@ f_validate_results() {
                 fi
                 ;;
             fail)
-                if [[ $artifact != "$diff_name" || ! -f $RUN_DIR/$diff_name ]]; then
+                if [[ ! -f $RUN_DIR/$diff_name ]]; then
                     echo "invalid results for $version: missing diff report" >&2
                     return 1
                 fi
@@ -208,9 +257,9 @@ f_print_report() {
     report+=$'\n'"Summary: $summary"
     report+=$'\n\n'"─────────────────────────────────────"
     report+=$'\n'"Artifacts:"
-    report+=$'\n'"  data/          Structured test results (TSV format)"
+    report+=$'\n'"  data/          Test results in TSV (tab-separated values) format"
     report+=$'\n'"  debug/         Input and processed XML archives for manual inspection"
-    report+=$'\n'"  report_diff_*  Unified diffs for failed tests"
+    report+=$'\n'"  report_diff_*  Unified diffs for failed tests (optional - only present when tests failed)"
     
     # Write report atomically to avoid corruption if read mid-write
     printf '%s\n' "$report" > "$RUN_DIR/report.txt.tmp" || return 2

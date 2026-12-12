@@ -77,8 +77,8 @@ for old_file in "$out_dir"/data/*.tsv "$out_dir"/debug/processed_xmls_*.tar.gz "
     fi
     rm -- "$old_file" || exit 1
 done
-tsv="$out_dir/data/$version.tsv"
-diff_name="report_diff_${version}_vs_baseline_${baseline_version}.txt"
+tsv="$out_dir/data/test_result.tsv"
+diff_name="report_diff.txt"
 diff_file="$out_dir/$diff_name"
 
 test_dirs=("$here"/testcases/*/)
@@ -88,18 +88,13 @@ if (( ${#test_dirs[@]} == 0 )); then
 fi
 
 one_diff=$(mktemp) || { echo "mktemp failed for one_diff" >&2; exit 1; }
-header_file=$(mktemp) || { echo "mktemp failed for header_file" >&2; exit 1; }
 diffs_file=$(mktemp) || { echo "mktemp failed for diffs_file" >&2; exit 1; }
-trap 'rm -f "$one_diff" "$header_file" "$diffs_file" "$tsv.tmp" "$diff_file.tmp"' EXIT
+trap 'rm -f "$one_diff" "$diffs_file" "$tsv.tmp" "$diff_file.tmp"' EXIT
 
 tsv_header > "$tsv.tmp"
+declare -i failed
 failed=0
 archive_files=()
-
-# Start with version header and test results (for diff report only)
-{
-    printf 'version %s\n' "$version"
-} > "$header_file"
 
 for dir in "${test_dirs[@]}"; do
     dir=${dir%/}
@@ -173,14 +168,10 @@ for dir in "${test_dirs[@]}"; do
         } >> "$diffs_file"
     fi
 
-    # Append test result line to header_file (for diff report)
-    printf '  %-20s %s\n' "$name" "$status" >> "$header_file"
-    
-    # Keep TSV output unchanged
     tsv_row "$version" "$name" "$status" "$artifact" >> "$tsv.tmp"
 done
 
-    # Build diff report with legend (only if there are failures)
+# Build diff report with legend (only if there are failures)
 if (( failed )); then
     {
         # Add diff legend
@@ -200,7 +191,7 @@ fi
 mv "$tsv.tmp" "$tsv" || exit 1
 
 # Archive each input and its selected simulated processed XML.
-tar czf "$out_dir/debug/processed_xmls_$version.tar.gz" -C "$here" -- "${archive_files[@]}" || {
+tar czf "$out_dir/debug/processed_xmls.tar.gz" -C "$here" -- "${archive_files[@]}" || {
     echo "failed to create processed XML archive for $version" >&2
     exit 1
 }
