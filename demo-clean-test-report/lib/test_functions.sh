@@ -215,7 +215,7 @@ f_print_report() {
     # Write report atomically to avoid corruption if read mid-write
     printf '%s\n' "$report" > "$RUN_DIR/report.txt.tmp" || return 2
     mv "$RUN_DIR/report.txt.tmp" "$RUN_DIR/report.txt" || return 2
-    printf '%s\n' "$report" || return 2
+    printf '\n%s\n' "$report" || return 2
 
     # TeamCity only: show the result as the build status text.
     if [[ -n "${TEAMCITY_VERSION:-}" ]]; then
