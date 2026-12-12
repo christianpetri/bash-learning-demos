@@ -3,6 +3,11 @@
 ## Project Context
 This repository contains versioned XML test fixtures and comparison reports between a baseline version (typically 1.2.0) and later releases under test.
 
+## Results Cleanup
+- In TeamCity runs, removing all `results/data/*.tsv` files is intentional.
+- Removing empty directories under the active results directory after a run is
+  intentional, including empty directories not created by the harness.
+
 ## Diff Report Format
 All test results are concatenated into a single text file with the following structure.
 
@@ -61,11 +66,12 @@ BASELINE: <baseline_version>  →  ACTUAL: <version_under_test>
 
 ## Reading a Report File
 
-**Example: `report_diff_1.2.4-release_vs_baseline_1.2.0.txt`**
+**Example: `report_diff_1.2.4-release.txt`**
 
-The filename format is: `report_diff_<version_tested>_vs_baseline_<baseline>.txt`
+The filename format is `report_diff_<version_tested>.txt`. Read the baseline
+version from the `BASELINE` header inside the report.
 
-This means:
+For a report whose header specifies baseline 1.2.0:
 - Baseline (expected): 1.2.0
 - Version tested: 1.2.4-release
 - Each `-` line is what 1.2.0 produces

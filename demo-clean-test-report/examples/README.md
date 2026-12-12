@@ -20,8 +20,8 @@ parsing results programmatically.
 
 ```
 version          test                   status  artifact
-1.2.4-release    Test_1.2.4_Regression  fail    report_diff_1.2.4-release_vs_baseline_1.2.0.txt
-1.2.4-release    Test_1.2.5_Fixed       fail    report_diff_1.2.4-release_vs_baseline_1.2.0.txt
+1.2.4-release    Test_1.2.4_Regression  fail    report_diff_1.2.4-release.txt
+1.2.4-release    Test_1.2.5_Fixed       fail    report_diff_1.2.4-release.txt
 1.2.4-release    Test_Success           pass    
 ```
 
@@ -32,7 +32,7 @@ version          test                   status  artifact
 | **version** | Application version tested |
 | **test** | Test name |
 | **status** | Result (`pass` or `fail`) |
-| **artifact** | Path to diff file (if failure exists) |
+| **artifact** | Diff filename relative to the host run directory (if failure exists) |
 
 ## Parsing Examples
 

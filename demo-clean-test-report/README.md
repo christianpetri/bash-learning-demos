@@ -26,8 +26,8 @@ One line per version, aligned columns, fixed vocabulary, artifact path only when
 
 ```
 version        status  report
-1.2.3-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.3-release_vs_baseline_1.2.0.txt
-1.2.4-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.4-release_vs_baseline_1.2.0.txt
+1.2.3-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.3-release.txt
+1.2.4-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.4-release.txt
 1.2.5-release  passed
 
 Summary: 1 passed, 2 failed
@@ -37,7 +37,9 @@ Summary: 1 passed, 2 failed
 - `passed`: all tests passed | `failed`: at least one test failed | `error`: harness problem
 - The summary counts **versions**. Per-test results are in `results/run_TIMESTAMP/data/summary.tsv` (one row per test).
 - Harness errors are counted separately from test failures.
-- Failing tests and their diffs are listed in `report_diff_<version>_vs_baseline_<baseline>.txt`.
+- Failing tests and their diffs are listed in `report_diff_<version>.txt`.
+- The container uses `report_diff.txt`; the host renames it to
+  `report_diff_<version>.txt` and updates the artifact fields in its TSVs.
 - **Plain text, no colour or per-step timing lines** — paste it into a chat, ticket or mail.
 
 ## Principles
@@ -45,7 +47,7 @@ Summary: 1 passed, 2 failed
 1. **The final report is the primary artifact.** It is short, printed to stdout
    and saved to `results/run_TIMESTAMP/report.txt`.
 
-2. **Large diffs stay as separate files.** Only failing versions get a `report_diff_<version>_vs_baseline_<baseline>.txt`
+2. **Large diffs stay as separate files.** Only failing versions get a `report_diff_<version>.txt`
    file containing the diffs. The main report shows the relative path to that file.
    XMLs are archived separately in `debug/` (the demo archives each original
    input and its selected simulated output fixture).
@@ -83,6 +85,7 @@ Bash + coreutils image is insufficient for unified diffs and `.tar.gz` archives.
 Defaults to testing versions 1.2.3-release, 1.2.4-release, 1.2.5-release.
 Versions use dotted numeric components; an optional suffix such as `-release`
 or `-snapshot` does not affect the demo's version comparisons.
+Duplicate versions after suffix normalization are rejected.
 
 ```bash
 # Test specific versions
@@ -115,8 +118,8 @@ results/run_YYYYMMDD_HHMMSS_XXXXXX/
 **Example report excerpt:**
 ```
 version        status  report
-1.2.3-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.3-release_vs_baseline_1.2.0.txt
-1.2.4-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.4-release_vs_baseline_1.2.0.txt
+1.2.3-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.3-release.txt
+1.2.4-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.4-release.txt
 1.2.5-release  passed
 
 Summary: 1 passed, 2 failed
@@ -179,6 +182,15 @@ is written atomically.
   Per-version errors are reported separately, and remaining versions still run.
   If an upgrade fails, its tests are skipped and the report says `error (upgrade failed)`.
 
+The demo simulates a Docker image-pull failure for version `1.2.6` by default,
+without contacting Docker. To target a different version:
+
+```bash
+DEMO_DOCKER_PULL_FAIL_VERSION=1.2.4 ./run_tests.sh 1.2.4 1.2.5
+```
+
+The selected version is reported as an upgrade error; later versions still run.
+
 ## Mock Container
 
 `container/` simulates what runs inside the docker container. The test procedure is:
@@ -189,9 +201,9 @@ is written atomically.
    - No diff: pass | Has diff: fail and record the diff
 
 2. Output:
-   - `<version>.tsv` (always) with columns: version, test, status, artifact
-   - `report_diff_<version>_vs_baseline_<baseline>.txt` (only if failures)
-   - `debug/processed_xmls_<version>.tar.gz` (original inputs and simulated processed XMLs)
+   - `data/test_result.tsv` (always) with columns: version, test, status, artifact
+   - `report_diff.txt` (only if failures)
+   - `debug/processed_xmls.tar.gz` (original inputs and simulated processed XMLs)
 
 The baseline version is defined in `container/run_testcases.sh` as `baseline_version="1.2.0"`.
 

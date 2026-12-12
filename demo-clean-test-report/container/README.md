@@ -10,16 +10,16 @@ Container (this folder):
   ↓
   Removes prior generated artifacts from its dedicated results directory
   ↓
-  Writes to /results/data/<version>.tsv
-  Writes to /results/report_diff_*.txt
-  Writes to /results/debug/processed_xmls_<version>.tar.gz
+  Writes to /results/data/test_result.tsv
+  Writes to /results/report_diff.txt (only on failures)
+  Writes to /results/debug/processed_xmls.tar.gz
   
 Host script (run_tests.sh):
   Calls: f_report
   ↓
-  docker cp container:/results/data/<version>.tsv → results/run_TIMESTAMP/data/
-  docker cp container:/results/report_diff_*.txt  → results/run_TIMESTAMP/
-  docker cp container:/results/debug/processed_xmls_<version>.tar.gz → results/run_TIMESTAMP/debug/
+  Copies data/test_result.tsv to data/<version>.tsv, updating diff artifact names
+  Copies report_diff.txt to report_diff_<version>.txt and adds the results table
+  Copies debug/processed_xmls.tar.gz to debug/processed_xmls_<version>.tar.gz
   ↓
   Files now available for host to process/display
 ```
@@ -40,17 +40,18 @@ dedicated directory. An unowned nonempty directory is rejected; unrelated files
 inside an owned directory are preserved.
 
 **Inside the container**, the script writes to `/results/`:
-- `/results/data/<version>.tsv` — test results (one row per test)
-- `/results/report_diff_*.txt` — diffs (only if failures detected)
-- `/results/debug/processed_xmls_<version>.tar.gz` — original inputs and simulated processed XMLs
+- `/results/data/test_result.tsv` — test results (one row per test)
+- `/results/report_diff.txt` — diffs (only if failures detected)
+- `/results/debug/processed_xmls.tar.gz` — original inputs and simulated processed XMLs
 
 **On the host**, the `f_report()` function extracts these via `docker cp`:
 ```bash
-docker cp container_name:/results/data/<version>.tsv    → results/run_TIMESTAMP/data/
-docker cp container_name:/results/report_diff_*.txt     → results/run_TIMESTAMP/
-docker cp container_name:/results/debug/processed_xmls_<version>.tar.gz → results/run_TIMESTAMP/debug/
+docker cp container_name:/results/data/test_result.tsv results/run_TIMESTAMP/data/<version>.tsv
+docker cp container_name:/results/report_diff.txt results/run_TIMESTAMP/report_diff_<version>.txt
+docker cp container_name:/results/debug/processed_xmls.tar.gz results/run_TIMESTAMP/debug/processed_xmls_<version>.tar.gz
 ```
 
+The host also updates the TSV artifact fields and prepends the results table to the diff.
 After extraction, the container's results remain until the next version runs.
 
 **Why is container/results/ in git?**
@@ -126,10 +127,10 @@ The container's `run_testcases.sh` generates these in `/results`:
 
 ```bash
 # Always generated (inside container)
-/results/data/<version>.tsv                        # TSV: version, test, status, artifact
+/results/data/test_result.tsv  # TSV: version, test, status, artifact
 
 # Only if failures
-/results/report_diff_<version>_vs_baseline_1.2.0.txt  # Unified diffs
+/results/report_diff.txt       # Unified diffs
 ```
 
 **These are copied out by the host later** (via `f_report` in the host's `run_tests.sh`):

@@ -11,7 +11,6 @@
 # shellcheck source=lib/tsv.sh
 source "$(dirname "${BASH_SOURCE[0]}")/tsv.sh"
 
-baseline_version="1.2.0"
 declare -A UPGRADE_FAILURES=()
 
 f_step() { printf '==> %s\n' "$*" >&2; }
@@ -23,7 +22,10 @@ f_start_app() {
 # Sets up the container by copying the test harness (run_testcases.sh, tsv_write.sh, testcases/).
 f_setup_container() {
     f_step "f_setup_container: docker cp container/ into the app container"
-    rm -rf "$CONTAINER_DIR/opt" "$CONTAINER_DIR/results"
+    if ! rm -rf "$CONTAINER_DIR/opt" "$CONTAINER_DIR/results"; then
+        echo "failed to clean container directories" >&2
+        return 1
+    fi
     mkdir -p "$CONTAINER_DIR/opt" "$CONTAINER_DIR/results" || return 1
     cp -r "$BASE_DIR/container/." "$CONTAINER_DIR/opt/" || return 1
     chmod +x "$CONTAINER_DIR/opt"/*.sh || return 1
@@ -35,7 +37,12 @@ f_setup_app() {
 
 f_upgrade_app() {
     local version=$1
+    local fail_version=${DEMO_DOCKER_PULL_FAIL_VERSION:-1.2.6}
     f_step "f_upgrade_app: upgrade the app to $version"
+    if [[ $version == "$fail_version" || ${version%%-*} == "$fail_version" ]]; then
+        echo "error: docker pull failed for app:$version" >&2
+        return 1
+    fi
 }
 
 # Runs the test cases inside the docker container (mock of docker exec):
@@ -52,10 +59,10 @@ f_run_testcases() {
 }
 
 # Copies the results of one version out of the container (mock of docker cp).
-# Also prepends the formatted TSV header and content to the diff report for complete view.
 # Also prepends a header + the formatted TSV so the diff report is self-contained.
 f_report() {
   local version="${1}"
+  local line artifact
 
   # -------------------------------------------------------------------------
   # Define all source and destination paths once.
@@ -93,32 +100,58 @@ f_report() {
     return 1
   fi
 
-  cp "${src_tar}" "${dst_tar}" || return 1
+  if ! tsv_read "$dst_tsv"; then
+    echo "invalid results for $version: $TSV_ERROR" >&2
+    return 1
+  fi
+  if ! (
+    tsv_header || exit 1
+    for line in "${TSV_LINES[@]}"; do
+      tsv_split "$line"
+      artifact=${TSV_FIELDS[3]}
+      if [[ $artifact == "report_diff.txt" ]]; then
+        artifact="report_diff_${version}.txt"
+      fi
+      tsv_row "${TSV_FIELDS[0]}" "${TSV_FIELDS[1]}" "${TSV_FIELDS[2]}" "$artifact" || exit 1
+    done
+  ) > "${dst_tsv}.tmp"; then
+    echo "failed to rewrite test results for $version" >&2
+    rm -f -- "${dst_tsv}.tmp" || echo "failed to remove temporary test results" >&2
+    return 1
+  fi
+  if ! mv "${dst_tsv}.tmp" "$dst_tsv"; then
+    echo "failed to publish test results for $version" >&2
+    rm -f -- "${dst_tsv}.tmp" || echo "failed to remove temporary test results" >&2
+    return 1
+  fi
+
+  if ! cp "${src_tar}" "${dst_tar}.tmp"; then
+    echo "failed to copy debug archive for $version" >&2
+    rm -f -- "${dst_tar}.tmp" || echo "failed to remove temporary debug archive" >&2
+    return 1
+  fi
+  if ! mv "${dst_tar}.tmp" "${dst_tar}"; then
+    echo "failed to publish debug archive for $version" >&2
+    rm -f -- "${dst_tar}.tmp" || echo "failed to remove temporary debug archive" >&2
+    return 1
+  fi
 
   # Diff report is optional — only copy and enrich when it exists
   if [[ -f ${src_diff} ]]; then
-    cp "${src_diff}" "${dst_diff}" || return 1
-    # Enrich the diff report:
-    #   1. write a small header that names the file
-    #   2. add a nicely formatted copy of the TSV results
-    #   3. append the original diff content
-    # Write to .tmp first, then move into place (atomic replace).
-    if [[ -f ${dst_diff} ]]; then
-        {
-        printf '// %s\n' "$(basename "${dst_diff}")"
-        echo
-        echo "Test Results:"
-        echo "============="
-         if [[ ! -f ${dst_diff} ]]; then
-            echo "ALARM"
-         fi
-        f_format_tsv "${dst_tsv}" || return 1
-        echo
-        cat "${dst_diff}" || return 1
-        } > "${dst_diff}.tmp" || return 1
-
-        mv "${dst_diff}.tmp" "${dst_diff}" || return 1
+    if ! {
+      printf '// %s\n' "${dst_diff##*/}" &&
+      echo &&
+      echo "Test Results:" &&
+      echo "=============" &&
+      f_format_tsv "${dst_tsv}" &&
+      echo &&
+      cat "${src_diff}"
+    } > "${dst_diff}.tmp"; then
+      echo "failed to format diff report for $version" >&2
+      rm -f -- "${dst_diff}.tmp" || echo "failed to remove temporary diff report" >&2
+      return 1
     fi
+    mv "${dst_diff}.tmp" "${dst_diff}" || return 1
   fi
 }
 
@@ -136,19 +169,22 @@ f_format_tsv() {
     for line in "${TSV_LINES[@]}"; do
         tsv_split "$line"
         for i in 0 1 2 3; do
-            field=$(f_clean "${TSV_FIELDS[$i]}")
+            field=$(f_clean "${TSV_FIELDS[$i]}") || return 1
             (( ${#field} > widths[i] )) && widths[i]=${#field}
         done
     done
     printf '%-*s  %-*s  %-*s  %s\n' \
-        "${widths[0]}" version "${widths[1]}" test "${widths[2]}" status artifact
+        "${widths[0]}" version "${widths[1]}" test "${widths[2]}" status artifact || return 1
     for line in "${TSV_LINES[@]}"; do
         tsv_split "$line"
         fields=()
-        for i in 0 1 2 3; do fields+=("$(f_clean "${TSV_FIELDS[$i]}")"); done
+        for i in 0 1 2 3; do
+            field=$(f_clean "${TSV_FIELDS[$i]}") || return 1
+            fields+=("$field")
+        done
         printf '%-*s  %-*s  %-*s  %s\n' \
             "${widths[0]}" "${fields[0]}" "${widths[1]}" "${fields[1]}" \
-            "${widths[2]}" "${fields[2]}" "${fields[3]}"
+            "${widths[2]}" "${fields[2]}" "${fields[3]}" || return 1
     done
 }
 
@@ -184,6 +220,10 @@ f_validate_results() {
                 fi
                 ;;
             fail)
+                if [[ $artifact != "$diff_name" ]]; then
+                    echo "invalid results for $version: incorrect diff artifact '$artifact'" >&2
+                    return 1
+                fi
                 if [[ ! -f $RUN_DIR/$diff_name ]]; then
                     echo "invalid results for $version: missing diff report" >&2
                     return 1
@@ -202,7 +242,7 @@ f_validate_results() {
 # Generates final report and summary from all per-version TSVs.
 # All report generation happens on the host (locally), not in the container.
 f_print_report() {
-    local version vstatus vartifact width report="" summary rows=() valid_versions=()
+    local version vstatus vartifact width report="" formatted_row summary rows=() valid_versions=()
     local vpassed=0 vfailed=0 verror=0 report_error=0
     local summary_tmp="$RUN_DIR/data/summary.tsv.tmp"
 
@@ -232,25 +272,44 @@ f_print_report() {
         rows+=("$version"$'\t'"$vstatus"$'\t'"$vartifact")
     done
 
-    {
-        tsv_header || return 2
+    if ! (
+        tsv_header || exit 1
         for version in "${valid_versions[@]}"; do
-            tail -n +2 "$RUN_DIR/data/$version.tsv" || return 2
+            tail -n +2 "$RUN_DIR/data/$version.tsv" || exit 1
         done
-    } > "$summary_tmp" || return 2
-    mv "$summary_tmp" "$RUN_DIR/data/summary.tsv" || return 2
+    ) > "$summary_tmp"; then
+        echo "failed to write summary" >&2
+        rm -f -- "$summary_tmp" || echo "failed to remove temporary summary" >&2
+        return 2
+    fi
+    if ! mv "$summary_tmp" "$RUN_DIR/data/summary.tsv"; then
+        echo "failed to publish summary" >&2
+        rm -f -- "$summary_tmp" || echo "failed to remove temporary summary" >&2
+        return 2
+    fi
 
     # Format final report
     width=7
     for version in "${VERSIONS[@]}"; do (( ${#version} > width )) && width=${#version}; done
-    report=$(printf '%-*s  %-6s  %s' "$width" version status report)$'\n'
+    if ! report=$(printf '%-*s  %-6s  %s' "$width" version status report); then
+        echo "failed to format final report header" >&2
+        return 2
+    fi
+    report+=$'\n'
     for line in "${rows[@]}"; do
         IFS=$'\t' read -r version vstatus vartifact <<< "$line"
         if [[ -n $vartifact ]]; then
-            report+=$(printf '%-*s  %-6s  %s' "$width" "$version" "$vstatus" "$vartifact")$'\n'
+            if ! formatted_row=$(printf '%-*s  %-6s  %s' "$width" "$version" "$vstatus" "$vartifact"); then
+                echo "failed to format final report for $version" >&2
+                return 2
+            fi
         else
-            report+=$(printf '%-*s  %s' "$width" "$version" "$vstatus")$'\n'
+            if ! formatted_row=$(printf '%-*s  %s' "$width" "$version" "$vstatus"); then
+                echo "failed to format final report for $version" >&2
+                return 2
+            fi
         fi
+        report+="$formatted_row"$'\n'
     done
     summary="$vpassed passed, $vfailed failed"
     (( verror )) && summary+=", $verror error"

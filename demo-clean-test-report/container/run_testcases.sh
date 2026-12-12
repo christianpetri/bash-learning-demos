@@ -70,7 +70,9 @@ if [[ -L $out_dir/data || -L $out_dir/debug ]]; then
     echo "refusing symlinked results subdirectory: $out_dir" >&2
     exit 1
 fi
-for old_file in "$out_dir"/data/*.tsv "$out_dir"/debug/processed_xmls_*.tar.gz "$out_dir"/report_diff_*.txt; do
+for old_file in "$out_dir"/data/*.tsv "$out_dir"/debug/processed_xmls_*.tar.gz "$out_dir/debug/processed_xmls.tar.gz" \
+    "$out_dir"/report_diff_*.txt "$out_dir/report_diff.txt"; do
+    [[ -e $old_file || -L $old_file ]] || continue
     if [[ ! -f $old_file || -L $old_file ]]; then
         echo "refusing unexpected results entry: $old_file" >&2
         exit 1
@@ -91,7 +93,7 @@ one_diff=$(mktemp) || { echo "mktemp failed for one_diff" >&2; exit 1; }
 diffs_file=$(mktemp) || { echo "mktemp failed for diffs_file" >&2; exit 1; }
 trap 'rm -f "$one_diff" "$diffs_file" "$tsv.tmp" "$diff_file.tmp"' EXIT
 
-tsv_header > "$tsv.tmp"
+tsv_header > "$tsv.tmp" || { echo "failed to write results header" >&2; exit 1; }
 declare -i failed
 failed=0
 archive_files=()
@@ -157,34 +159,44 @@ for dir in "${test_dirs[@]}"; do
         
         # Append diff block to diffs_file with structured wrapping
         {
-            printf '================================================================================\n'
-            printf 'TEST:     %s\n' "$name"
-            printf 'BASELINE: %s  →  ACTUAL: %s\n' "$baseline_version" "$version"
-            printf '================================================================================\n'
-            printf '\n'
-            cat "$one_diff"
-            printf '\n'
+            printf '================================================================================\n' &&
+            printf 'TEST:     %s\n' "$name" &&
+            printf 'BASELINE: %s  →  ACTUAL: %s\n' "$baseline_version" "$version" &&
+            printf '================================================================================\n' &&
+            printf '\n' &&
+            cat "$one_diff" &&
+            printf '\n' &&
             printf '========== END: %s ==========\n' "$name"
-        } >> "$diffs_file"
+        } >> "$diffs_file" || { echo "failed to write diff for $name" >&2; exit 1; }
     fi
 
-    tsv_row "$version" "$name" "$status" "$artifact" >> "$tsv.tmp"
+    tsv_row "$version" "$name" "$status" "$artifact" >> "$tsv.tmp" || {
+        echo "failed to write result for $name" >&2
+        exit 1
+    }
 done
 
 # Build diff report with legend (only if there are failures)
 if (( failed )); then
-    {
+    if ! {
         # Add diff legend
-        printf 'Diff Legend:\n'
-        printf '============\n'
-        printf -- '-  line removed from baseline (expected version %s)\n' "$baseline_version"
-        printf '+  line added in actual version under test (%s)\n' "$version"
-        printf '   leading space: unchanged line (context)\n'
-        printf '   --- and +++ identify files; @@ identifies a diff hunk\n'
-        printf '\n'
+        printf 'Diff Legend:\n' &&
+        printf '============\n' &&
+        printf -- '-  line removed from baseline (expected version %s)\n' "$baseline_version" &&
+        printf '+  line added in actual version under test (%s)\n' "$version" &&
+        printf '   leading space: unchanged line (context)\n' &&
+        printf '   --- and +++ identify files; @@ identifies a diff hunk\n' &&
+        printf '\n' &&
         # Then append all test diffs
         cat "$diffs_file"
-    } > "$diff_file.tmp" && mv "$diff_file.tmp" "$diff_file" || exit 1
+    } > "$diff_file.tmp"; then
+        echo "failed to write diff report for $version" >&2
+        exit 1
+    fi
+    mv "$diff_file.tmp" "$diff_file" || {
+        echo "failed to publish diff report for $version" >&2
+        exit 1
+    }
 fi
 
 # TSV file (unchanged from original)

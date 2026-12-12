@@ -47,12 +47,18 @@ else
     done
 fi
 
-# Versions end up in file names; reject anything unexpected.
+# Versions end up in file names; reject invalid or duplicate versions.
+declare -A seen_versions=()
 for version in "${VERSIONS[@]}"; do
     if [[ ! $version =~ ^[0-9]+(\.[0-9]+)+(-[A-Za-z0-9._-]+)?$ ]]; then
         echo "invalid version: '$version'" >&2
         exit 2
     fi
+    if [[ ${seen_versions["$version"]:-} == 1 ]]; then
+        echo "duplicate version: '$version'" >&2
+        exit 2
+    fi
+    seen_versions["$version"]=1
 done
 
 # Determine run folder: on TeamCity use current results/, on local use timestamped folder

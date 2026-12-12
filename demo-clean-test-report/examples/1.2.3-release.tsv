@@ -1,4 +1,4 @@
 version	test	status	artifact
 1.2.3-release	Test_1.2.4_Regression	pass	
-1.2.3-release	Test_1.2.5_Fixed	fail	report_diff_1.2.3-release_vs_baseline_1.2.0.txt
+1.2.3-release	Test_1.2.5_Fixed	fail	report_diff_1.2.3-release.txt
 1.2.3-release	Test_Success	pass	

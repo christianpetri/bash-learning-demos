@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs both scripts in a temporary copy without touching the working tree.
 set -uo pipefail
+unset DEMO_DOCKER_PULL_FAIL_VERSION
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
@@ -17,8 +18,14 @@ check() {
     fi
 }
 
-mkdir -p "$work/demo"
-cp -R "$ROOT/container" "$ROOT/lib" "$ROOT/examples" "$work/demo/" || exit 1
+report_matches_stdout() {
+    tail -n +2 "$1" | cmp -s - "$2"
+}
+
+mkdir -p "$work/demo/container" || exit 1
+cp -R "$ROOT/lib" "$ROOT/examples" "$work/demo/" || exit 1
+tar -C "$ROOT/container" --exclude='./results' -cf - . |
+    tar -C "$work/demo/container" -xf - || exit 1
 cp "$ROOT/run_tests.sh" "$work/demo/" || exit 1
 demo="$work/demo"
 
@@ -37,9 +44,8 @@ for version in 1.2.3-release 1.2.4-release 1.2.5-release; do
     CONTAINER_RESULTS="$output" bash "$demo/container/run_testcases.sh" "$version"
     rc=$?
     check "$version container run succeeds" test "$rc" -eq 0
-    check "$version TSV matches example" cmp -s "$ROOT/examples/$version.tsv" "$output/data/$version.tsv"
     mkdir -p "$work/extracted-$version"
-    check "$version archive extracts" tar -xzf "$output/debug/processed_xmls_$version.tar.gz" -C "$work/extracted-$version"
+    check "$version archive extracts" tar -xzf "$output/debug/processed_xmls.tar.gz" -C "$work/extracted-$version"
     for name in Test_1.2.5_Fixed Test_1.2.4_Regression Test_Success; do
         file=$(expected_output "$version" "$name")
         check "$version archive contains $name output" cmp -s \
@@ -51,7 +57,7 @@ for version in 1.2.3-release 1.2.4-release 1.2.5-release; do
     done
 done
 
-diff_report="$work/container-1.2.4-release/report_diff_1.2.4-release_vs_baseline_1.2.0.txt"
+diff_report="$work/container-1.2.4-release/report_diff.txt"
 check "diff removes baseline tax" grep -Fxq -- '-  <tax>9.60</tax>' "$diff_report"
 check "diff adds simulated regression tax" grep -Fxq -- '+  <tax>12.00</tax>' "$diff_report"
 check "diff legend describes context prefix" grep -Fxq '   leading space: unchanged line (context)' "$diff_report"
@@ -64,9 +70,19 @@ env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION bash "$demo/run_tests.sh" > "$work/
 rc=$?
 check "failing versions return exit code 1" test "$rc" -eq 1
 run_dir=$(sed -n 's/^Results saved to: //p' "$work/stderr")
-check "stdout matches saved report" cmp -s "$work/stdout" "$run_dir/report.txt"
+check "per-version TSV names the host diff" grep -Fxq \
+    $'1.2.3-release\tTest_1.2.5_Fixed\tfail\treport_diff_1.2.3-release.txt' \
+    "$run_dir/data/1.2.3-release.tsv"
+check "summary TSV names the host diff" grep -Fxq \
+    $'1.2.3-release\tTest_1.2.5_Fixed\tfail\treport_diff_1.2.3-release.txt' \
+    "$run_dir/data/summary.tsv"
+check "formatted diff names the host diff" grep -Eq \
+    '^1.2.3-release +Test_1.2.5_Fixed +fail +report_diff_1\.2\.3-release\.txt$' \
+    "$run_dir/report_diff_1.2.3-release.txt"
+check "stdout matches saved report" report_matches_stdout "$work/stdout" "$run_dir/report.txt"
 check "summary matches example" cmp -s "$ROOT/examples/summary.tsv" "$run_dir/data/summary.tsv"
 for version in 1.2.3-release 1.2.4-release 1.2.5-release; do
+    check "$version host TSV matches example" cmp -s "$ROOT/examples/$version.tsv" "$run_dir/data/$version.tsv"
     mkdir -p "$work/host-$version"
     check "$version host archive extracts" tar -xzf \
         "$run_dir/debug/processed_xmls_$version.tar.gz" -C "$work/host-$version"
@@ -84,7 +100,7 @@ for version in 1.2.3-release 1.2.4-release; do
     path=$(awk -v v="$version" '$1 == v {print $3}' "$work/stdout")
     check "$version report path exists" test -f "$demo/$path"
     check "$version diff header contains only filename" test \
-        "$(head -n 1 "$demo/$path")" = "// report_diff_${version}_vs_baseline_1.2.0.txt"
+        "$(head -n 1 "$demo/$path")" = "// report_diff_${version}.txt"
 done
 
 for version in 1.2.0-release 1.2.2-release 1.2.6-release 11.2.40-release; do
@@ -92,7 +108,7 @@ for version in 1.2.0-release 1.2.2-release 1.2.6-release 11.2.40-release; do
     rc=$?
     check "$version run succeeds" test "$rc" -eq 0
     check "$version has no false regression or fixed-test failure" \
-        test "$(grep -c $'\tfail\t' "$work/version-$version/data/$version.tsv")" -eq 0
+        test "$(grep -c $'\tfail\t' "$work/version-$version/data/test_result.tsv")" -eq 0
 done
 
 mkdir -p "$work/unowned"
@@ -111,13 +127,231 @@ check "default output uses script directory" test "$?" -eq 0
 check "default output does not create caller results" test ! -e "$work/caller/results"
 
 CONTAINER_RESULTS="$work/reused" bash "$demo/container/run_testcases.sh" 1.2.4-release
+check "failing container run creates generic diff" test -f "$work/reused/report_diff.txt"
+check "container TSV keeps generic diff name" grep -Fxq \
+    $'1.2.4-release\tTest_1.2.5_Fixed\tfail\treport_diff.txt' "$work/reused/data/test_result.tsv"
 printf 'keep\n' > "$work/reused/unrelated"
 CONTAINER_RESULTS="$work/reused" bash "$demo/container/run_testcases.sh" 1.2.5-release
 rc=$?
 check "owned results directory can be reused" test "$rc" -eq 0
+check "passing container run removes old generic diff" test ! -e "$work/reused/report_diff.txt"
 check "old generated results are removed" test ! -e "$work/reused/data/1.2.4-release.tsv" \
     -a ! -e "$work/reused/report_diff_1.2.4-release_vs_baseline_1.2.0.txt"
 check "unrelated file in owned directory is preserved" test -f "$work/reused/unrelated"
+check "passing container run creates generic archive" test -f "$work/reused/debug/processed_xmls.tar.gz"
+mv "$demo/container/testcases/Test_Success/input.xml" "$work/reused-input.xml"
+CONTAINER_RESULTS="$work/reused" bash "$demo/container/run_testcases.sh" 1.2.5-release \
+    > "$work/reused-failure.out" 2> "$work/reused-failure.err"
+check "reused run with missing input fails" test "$?" -ne 0
+check "failed reused run removes old generic archive" test ! -e "$work/reused/debug/processed_xmls.tar.gz"
+mv "$work/reused-input.xml" "$demo/container/testcases/Test_Success/input.xml"
+ln -s "$work/unrelated-target" "$work/reused/report_diff.txt"
+CONTAINER_RESULTS="$work/reused" bash "$demo/container/run_testcases.sh" 1.2.5-release \
+    > "$work/symlink.out" 2> "$work/symlink.err"
+check "symlinked generic diff is rejected" test "$?" -ne 0
+check "symlinked generic diff is reported" grep -q 'refusing unexpected results entry:' "$work/symlink.err"
+rm "$work/reused/report_diff.txt"
+ln -s "$work/unrelated-target" "$work/reused/debug/processed_xmls.tar.gz"
+CONTAINER_RESULTS="$work/reused" bash "$demo/container/run_testcases.sh" 1.2.5-release \
+    > "$work/symlink-archive.out" 2> "$work/symlink-archive.err"
+check "symlinked generic archive is rejected" test "$?" -ne 0
+check "symlinked generic archive is reported" grep -q 'refusing unexpected results entry:' "$work/symlink-archive.err"
+
+env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION bash "$demo/run_tests.sh" 1.2.5 1.2.5-release \
+    > "$work/duplicate.out" 2> "$work/duplicate.err"
+check "duplicate normalized versions return harness error" test "$?" -eq 2
+check "duplicate version is reported" grep -Fxq \
+    "duplicate version: '1.2.5-release'" "$work/duplicate.err"
+check "duplicate versions are rejected before running" test \
+    "$(grep -c 'f_start_app:' "$work/duplicate.err" || :)" -eq 0
+env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION bash "$demo/run_tests.sh" 1.2.5-release 1.2.5-snapshot \
+    > "$work/distinct.out" 2> "$work/distinct.err"
+check "distinct release and snapshot versions run" test "$?" -eq 0
+
+(
+    # shellcheck disable=SC2329 # The child script invokes this exported function.
+    printf() {
+        if [[ ${1:-} == '%s\n' && ${2:-} == *$'\tTest_1.2.5_Fixed\tfail\t'* ]]; then
+            echo "simulated TSV write failure" >&2
+            return 1
+        fi
+        # shellcheck disable=SC2059 # Preserve the intercepted printf arguments.
+        builtin printf "$@"
+    }
+    export -f printf
+    env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION bash "$demo/run_tests.sh" 1.2.3 1.2.5
+) > "$work/write-failure.out" 2> "$work/write-failure.err"
+check "TSV write failure returns harness error" test "$?" -eq 2
+check "TSV write failure identifies test" grep -Fxq \
+    'failed to write result for Test_1.2.5_Fixed' "$work/write-failure.err"
+check "TSV write failure does not report version as passed" grep -q \
+    '^1.2.3-release  error' "$work/write-failure.out"
+check "later version runs after TSV write failure" grep -q \
+    '^1.2.5-release  passed' "$work/write-failure.out"
+
+for tsv_fail_mode in write publish; do
+    (
+        TSV_FAIL_MODE=$tsv_fail_mode
+        export TSV_FAIL_MODE
+        # shellcheck disable=SC2329 # The child script invokes these exported functions.
+        printf() {
+            if [[ $TSV_FAIL_MODE == write && ${1:-} == '%s\n' &&
+                  ${2:-} == *$'\tTest_1.2.5_Fixed\tfail\treport_diff_1.2.3-release.txt' ]]; then
+                echo "simulated host TSV write failure" >&2
+                return 1
+            fi
+            # shellcheck disable=SC2059 # Preserve the intercepted printf arguments.
+            builtin printf "$@"
+        }
+        # shellcheck disable=SC2329
+        mv() {
+            if [[ $TSV_FAIL_MODE == publish && ${1:-} == */data/1.2.3-release.tsv.tmp ]]; then
+                echo "simulated host TSV publish failure" >&2
+                return 1
+            fi
+            command mv "$@"
+        }
+        export -f printf mv
+        env -u TEAMCITY_VERSION TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.3 1.2.5
+    ) > "$work/host-tsv-$tsv_fail_mode.out" 2> "$work/host-tsv-$tsv_fail_mode.err"
+    check "host TSV $tsv_fail_mode failure returns harness error" test "$?" -eq 2
+    host_tsv_run_dir="$demo/results"
+    check "host TSV $tsv_fail_mode failure is reported" grep -q \
+        'failed to .* test results for 1.2.3-release' "$work/host-tsv-$tsv_fail_mode.err"
+    check "host TSV $tsv_fail_mode leaves no final or temporary TSV" test \
+        ! -e "$host_tsv_run_dir/data/1.2.3-release.tsv" -a \
+        ! -e "$host_tsv_run_dir/data/1.2.3-release.tsv.tmp"
+    check "later version runs after host TSV $tsv_fail_mode failure" grep -q \
+        '^1.2.5-release  passed' "$work/host-tsv-$tsv_fail_mode.out"
+done
+
+for archive_fail_mode in copy publish; do
+    (
+        ARCHIVE_FAIL_MODE=$archive_fail_mode
+        export ARCHIVE_FAIL_MODE
+        # shellcheck disable=SC2329 # The child script invokes these exported functions.
+        cp() {
+            if [[ $ARCHIVE_FAIL_MODE == copy && ${1:-} == */results/debug/processed_xmls.tar.gz ]]; then
+                printf 'partial\n' > "$2"
+                echo "simulated archive copy failure" >&2
+                return 1
+            fi
+            command cp "$@"
+        }
+        # shellcheck disable=SC2329
+        mv() {
+            if [[ $ARCHIVE_FAIL_MODE == publish && ${1:-} == */debug/processed_xmls_1.2.5-release.tar.gz.tmp ]]; then
+                echo "simulated archive publish failure" >&2
+                return 1
+            fi
+            command mv "$@"
+        }
+        export -f cp mv
+        env -u TEAMCITY_VERSION TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.5
+    ) > "$work/archive-$archive_fail_mode.out" 2> "$work/archive-$archive_fail_mode.err"
+    check "archive $archive_fail_mode failure returns harness error" test "$?" -eq 2
+    archive_run_dir="$demo/results"
+    check "archive $archive_fail_mode failure is reported" grep -q \
+        'failed to .* debug archive for 1.2.5-release' "$work/archive-$archive_fail_mode.err"
+    check "archive $archive_fail_mode leaves no final or temporary archive" test \
+        ! -e "$archive_run_dir/debug/processed_xmls_1.2.5-release.tar.gz" -a \
+        ! -e "$archive_run_dir/debug/processed_xmls_1.2.5-release.tar.gz.tmp"
+done
+
+for summary_fail_mode in write publish; do
+    (
+        SUMMARY_FAIL_MODE=$summary_fail_mode
+        export SUMMARY_FAIL_MODE
+        # shellcheck disable=SC2329 # The child script invokes these exported functions.
+        tail() {
+            if [[ $SUMMARY_FAIL_MODE == write && ${1:-} == -n && ${2:-} == +2 &&
+                  ${3:-} == */data/1.2.5-release.tsv ]]; then
+                printf 'partial record\n'
+                echo "simulated summary write failure" >&2
+                return 1
+            fi
+            command tail "$@"
+        }
+        # shellcheck disable=SC2329
+        mv() {
+            if [[ $SUMMARY_FAIL_MODE == publish && ${1:-} == */data/summary.tsv.tmp ]]; then
+                echo "simulated summary publish failure" >&2
+                return 1
+            fi
+            command mv "$@"
+        }
+        export -f tail mv
+        env -u TEAMCITY_VERSION TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.5
+    ) > "$work/summary-$summary_fail_mode.out" 2> "$work/summary-$summary_fail_mode.err"
+    check "summary $summary_fail_mode failure returns harness error" test "$?" -eq 2
+    check "summary $summary_fail_mode failure is reported" grep -q \
+        'failed to .* summary' "$work/summary-$summary_fail_mode.err"
+    check "summary $summary_fail_mode leaves no final or temporary summary" test \
+        ! -e "$demo/results/data/summary.tsv" -a ! -e "$demo/results/data/summary.tsv.tmp"
+done
+
+(
+    # shellcheck disable=SC2329 # The child script invokes this exported function.
+    printf() {
+        if [[ ${1:-} == 'TEST:     %s\n' ]]; then
+            echo "simulated diff write failure" >&2
+            return 1
+        fi
+        # shellcheck disable=SC2059 # Preserve the intercepted printf arguments.
+        builtin printf "$@"
+    }
+    export -f printf
+    CONTAINER_RESULTS="$work/diff-write-failure" bash "$demo/container/run_testcases.sh" 1.2.3-release
+) > "$work/diff-write.out" 2> "$work/diff-write.err"
+check "diff write failure returns an error" test "$?" -ne 0
+check "diff write failure is reported" grep -Fxq \
+    'failed to write diff for Test_1.2.5_Fixed' "$work/diff-write.err"
+check "diff write failure leaves no final TSV" test ! -e "$work/diff-write-failure/data/test_result.tsv"
+
+(
+    # shellcheck disable=SC2329 # The child script invokes this exported function.
+    printf() {
+        if [[ ${1:-} == '%-*s  %-*s  %-*s  %s\n' && ${5:-} == Test_1.2.5_Fixed ]]; then
+            echo "simulated diff table write failure" >&2
+            return 1
+        fi
+        # shellcheck disable=SC2059 # Preserve the intercepted printf arguments.
+        builtin printf "$@"
+    }
+    export -f printf
+    env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION bash "$demo/run_tests.sh" 1.2.3 1.2.5
+) > "$work/table-write.out" 2> "$work/table-write.err"
+check "diff table write failure returns harness error" test "$?" -eq 2
+check "diff table write failure is reported" grep -Fxq \
+    'failed to format diff report for 1.2.3-release' "$work/table-write.err"
+check "diff table write failure appears in summary" grep -Fxq \
+    'Summary: 1 passed, 0 failed, 1 error' "$work/table-write.out"
+table_run_dir=$(sed -n 's/^Results saved to: //p' "$work/table-write.err")
+check "incomplete diff report is not published" test ! -e "$table_run_dir/report_diff_1.2.3-release.txt"
+check "temporary incomplete diff is removed" test ! -e "$table_run_dir/report_diff_1.2.3-release.txt.tmp"
+
+for report_version in 1.2.3 1.2.5; do
+    (
+        TARGET_VERSION="$report_version-release"
+        export TARGET_VERSION
+        # shellcheck disable=SC2329 # The child script invokes this exported function.
+        printf() {
+            if [[ ${3:-} == "$TARGET_VERSION" ]] &&
+                [[ ${1:-} == '%-*s  %s' || ${1:-} == '%-*s  %-6s  %s' ]]; then
+                echo "simulated final report formatting failure" >&2
+                return 1
+            fi
+            # shellcheck disable=SC2059 # Preserve the intercepted printf arguments.
+            builtin printf "$@"
+        }
+        export -f printf
+        env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION bash "$demo/run_tests.sh" "$report_version"
+    ) > "$work/final-format.out" 2> "$work/final-format.err"
+    check "$report_version report formatting failure returns harness error" test "$?" -eq 2
+    check "$report_version report formatting failure is reported" grep -Fxq \
+        "failed to format final report for $report_version-release" "$work/final-format.err"
+    check "$report_version incomplete final report is not printed" test ! -s "$work/final-format.out"
+done
 
 for n in 1 2; do
     (
@@ -147,15 +381,20 @@ check "malformed results return harness error" test "$rc" -eq 2
 check "malformed results are not reported as passed" grep -q '^1.2.5-release  error' "$work/malformed.out"
 check "harness errors are counted separately" grep -Fxq 'Summary: 0 passed, 0 failed, 1 error' "$work/malformed.out"
 
-for bad_case in unknown missing-diff; do
+for bad_case in unknown missing-diff wrong-artifact; do
     {
         printf 'version\ttest\tstatus\tartifact\n'
         if [[ $bad_case == unknown ]]; then
             printf '1.2.5-release\tTest_Success\tunexpected\t\n'
+        elif [[ $bad_case == missing-diff ]]; then
+            printf '1.2.5-release\tTest_Success\tfail\treport_diff_1.2.5-release.txt\n'
         else
-            printf '1.2.5-release\tTest_Success\tfail\treport_diff_1.2.5-release_vs_baseline_1.2.0.txt\n'
+            printf '1.2.5-release\tTest_Success\tfail\treport_diff.txt\n'
         fi
     } > "$work/malformed/data/1.2.5-release.tsv"
+    if [[ $bad_case == wrong-artifact ]]; then
+        : > "$work/malformed/report_diff_1.2.5-release.txt"
+    fi
     (
         BASE_DIR=$demo
         RUN_DIR=$work/malformed
@@ -197,28 +436,56 @@ check "container setup failure appears in report" grep -q '^1.2.4-release  error
 check "later version runs after setup failure" grep -q '^1.2.5-release  passed' "$work/setup.out"
 check "setup failure is counted separately" grep -Fxq 'Summary: 1 passed, 0 failed, 1 error' "$work/setup.out"
 setup_run_dir=$(sed -n 's/^Results saved to: //p' "$work/setup.err")
-check "setup failure report is saved" cmp -s "$work/setup.out" "$setup_run_dir/report.txt"
+check "setup failure report is saved" report_matches_stdout "$work/setup.out" "$setup_run_dir/report.txt"
 
 (
+    CLEANUP_FAILURE_MARKER="$work/cleanup-failed"
+    export CLEANUP_FAILURE_MARKER
     # shellcheck disable=SC2329 # The child script invokes this exported function.
-    printf() {
-        if [[ ${1:-} == '==> %s\n' && ${2:-} == 'f_upgrade_app: upgrade the app to 1.2.4-release' ]]; then
+    rm() {
+        if [[ ${1:-} == -rf && ${2:-} == */opt && ${3:-} == */results &&
+              ! -e $CLEANUP_FAILURE_MARKER ]]; then
+            : > "$CLEANUP_FAILURE_MARKER"
+            echo "simulated container cleanup failure" >&2
             return 1
         fi
-        # shellcheck disable=SC2059 # Preserve the intercepted printf arguments.
-        builtin printf "$@"
+        command rm "$@"
     }
-    export -f printf
+    export -f rm
     env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION bash "$demo/run_tests.sh" 1.2.4 1.2.5
-) > "$work/upgrade.out" 2> "$work/upgrade.err"
+) > "$work/cleanup.out" 2> "$work/cleanup.err"
+check "container cleanup failure returns harness error" test "$?" -eq 2
+check "container cleanup failure is reported" grep -Fxq \
+    'failed to clean container directories' "$work/cleanup.err"
+check "container cleanup failure appears in report" grep -q '^1.2.4-release  error' "$work/cleanup.out"
+check "container cleanup failure skips tests" test \
+    "$(grep -c 'f_run_testcases:.*1.2.4-release' "$work/cleanup.err" || :)" -eq 0
+check "later version runs after cleanup failure" grep -q '^1.2.5-release  passed' "$work/cleanup.out"
+
+DEMO_DOCKER_PULL_FAIL_VERSION=1.2.4-release \
+    env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION bash "$demo/run_tests.sh" 1.2.4 1.2.5 \
+    > "$work/upgrade.out" 2> "$work/upgrade.err"
 rc=$?
 check "upgrade failure returns harness error" test "$rc" -eq 2
+check "docker pull failure is reported" grep -Fxq \
+    'error: docker pull failed for app:1.2.4-release' "$work/upgrade.err"
 check "upgrade failure reason appears in report" grep -Fxq '1.2.4-release  error (upgrade failed)' "$work/upgrade.out"
 check "failed upgrade skips its tests" test "$(grep -c 'f_run_testcases:.*1.2.4-release' "$work/upgrade.err" || :)" -eq 0
 check "later version runs after upgrade failure" grep -q '^1.2.5-release  passed' "$work/upgrade.out"
 check "upgrade failure is counted separately" grep -Fxq 'Summary: 1 passed, 0 failed, 1 error' "$work/upgrade.out"
 upgrade_run_dir=$(sed -n 's/^Results saved to: //p' "$work/upgrade.err")
-check "upgrade failure report is saved" cmp -s "$work/upgrade.out" "$upgrade_run_dir/report.txt"
+check "upgrade failure report is saved" report_matches_stdout "$work/upgrade.out" "$upgrade_run_dir/report.txt"
+
+env -u DEMO_DOCKER_PULL_FAIL_VERSION -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION \
+    bash "$demo/run_tests.sh" 1.2.6 1.2.5 > "$work/default-upgrade.out" 2> "$work/default-upgrade.err"
+rc=$?
+check "1.2.6 image pull failure returns harness error" test "$rc" -eq 2
+check "1.2.6 image pull failure is reported" grep -Fxq \
+    'error: docker pull failed for app:1.2.6-release' "$work/default-upgrade.err"
+check "1.2.6 failed upgrade is reported" grep -Fxq \
+    '1.2.6-release  error (upgrade failed)' "$work/default-upgrade.out"
+check "later version runs after 1.2.6 image pull failure" \
+    grep -q '^1.2.5-release  passed' "$work/default-upgrade.out"
 
 TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.5 > "$work/stdout" 2> "$work/stderr"
 rc=$?
