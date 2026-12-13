@@ -66,28 +66,28 @@ f_report() {
 
   # -------------------------------------------------------------------------
   # Define all source and destination paths once.
-  # src_* = inside the (mocked) container
-  # dst_* = on the host, under $RUN_DIR
+  # source_* = inside the (mocked) container
+  # destination_* = on the host, under $RUN_DIR
   # -------------------------------------------------------------------------
-  local src_dir="${CONTAINER_DIR}/results"
-  local dst_dir="${RUN_DIR}"
+  local source_directory="${CONTAINER_DIR}/results"
+  local destination_directory="${RUN_DIR}"
 
-  local src_tsv="${src_dir}/data/test_result.tsv"
-  local dst_tsv="${dst_dir}/data/${version}.tsv"
+  local source_tsv="${source_directory}/data/test_result.tsv"
+  local destination_tsv="${destination_directory}/data/${version}.tsv"
 
-  local src_tar="${src_dir}/debug/processed_xmls.tar.gz"
-  local dst_tar="${dst_dir}/debug/processed_xmls_${version}.tar.gz"
+  local source_tar="${source_directory}/debug/processed_xmls.tar.gz"
+  local destination_tar="${destination_directory}/debug/processed_xmls_${version}.tar.gz"
 
-  local src_diff="${src_dir}/report_diff.txt"
-  local dst_diff="${dst_dir}/report_diff_${version}.txt"
+  local source_diff="${source_directory}/report_diff.txt"
+  local destination_diff="${destination_directory}/report_diff_${version}.txt"
 
   # Destination dirs should already have been created earlier
-  if [[ ! -d ${dst_dir}/data || ! -d ${dst_dir}/debug ]]; then
-    echo "Required destination directories missing under ${dst_dir}" >&2
+  if [[ ! -d ${destination_directory}/data || ! -d ${destination_directory}/debug ]]; then
+    echo "Required destination directories missing under ${destination_directory}" >&2
     return 1
   fi
 
-  f_step "f_report: docker cp container:/results/data/test_result.tsv ${dst_tsv}"
+  f_step "f_report: docker cp container:/results/data/test_result.tsv ${destination_tsv}"
 
   # -------------------------------------------------------------------------
   # Copy the result files out.
@@ -95,12 +95,12 @@ f_report() {
   # Tar is mandatory.
   # Diff report is optional.
   # -------------------------------------------------------------------------
-  if ! cp "${src_tsv}" "${dst_tsv}"; then
+  if ! cp "${source_tsv}" "${destination_tsv}"; then
     echo "Failed to copy test results TSV" >&2
     return 1
   fi
 
-  if ! tsv_read "$dst_tsv"; then
+  if ! tsv_read "$destination_tsv"; then
     echo "invalid results for $version: $TSV_ERROR" >&2
     return 1
   fi
@@ -114,44 +114,39 @@ f_report() {
       fi
       tsv_row "${TSV_FIELDS[0]}" "${TSV_FIELDS[1]}" "${TSV_FIELDS[2]}" "$artifact" || exit 1
     done
-  ) > "${dst_tsv}.tmp"; then
+  ) > "${destination_tsv}.tmp"; then
     echo "failed to rewrite test results for $version" >&2
-    rm -f -- "${dst_tsv}.tmp" || echo "failed to remove temporary test results" >&2
+    rm -f -- "${destination_tsv}.tmp" || echo "failed to remove temporary test results" >&2
     return 1
   fi
-  if ! mv "${dst_tsv}.tmp" "$dst_tsv"; then
+  if ! mv "${destination_tsv}.tmp" "$destination_tsv"; then
     echo "failed to publish test results for $version" >&2
-    rm -f -- "${dst_tsv}.tmp" || echo "failed to remove temporary test results" >&2
+    rm -f -- "${destination_tsv}.tmp" || echo "failed to remove temporary test results" >&2
     return 1
   fi
 
-  if ! cp "${src_tar}" "${dst_tar}.tmp"; then
+  if ! cp "${source_tar}" "${destination_tar}"; then
     echo "failed to copy debug archive for $version" >&2
-    rm -f -- "${dst_tar}.tmp" || echo "failed to remove temporary debug archive" >&2
-    return 1
-  fi
-  if ! mv "${dst_tar}.tmp" "${dst_tar}"; then
-    echo "failed to publish debug archive for $version" >&2
-    rm -f -- "${dst_tar}.tmp" || echo "failed to remove temporary debug archive" >&2
+    rm -f -- "${destination_tar}" || echo "failed to remove incomplete debug archive" >&2
     return 1
   fi
 
   # Diff report is optional — only copy and enrich when it exists
-  if [[ -f ${src_diff} ]]; then
+  if [[ -f ${source_diff} ]]; then
     if ! {
-      printf '// %s\n' "${dst_diff##*/}" &&
+      printf '// %s\n' "${destination_diff##*/}" &&
       echo &&
       echo "Test Results:" &&
       echo "=============" &&
-      f_format_tsv "${dst_tsv}" &&
+      f_format_tsv "${destination_tsv}" &&
       echo &&
-      cat "${src_diff}"
-    } > "${dst_diff}.tmp"; then
+      cat "${source_diff}"
+    } > "${destination_diff}.tmp"; then
       echo "failed to format diff report for $version" >&2
-      rm -f -- "${dst_diff}.tmp" || echo "failed to remove temporary diff report" >&2
+      rm -f -- "${destination_diff}.tmp" || echo "failed to remove temporary diff report" >&2
       return 1
     fi
-    mv "${dst_diff}.tmp" "${dst_diff}" || return 1
+    mv "${destination_diff}.tmp" "${destination_diff}" || return 1
   fi
 }
 

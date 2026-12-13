@@ -225,38 +225,31 @@ for tsv_fail_mode in write publish; do
         '^1.2.5-release  passed' "$work/host-tsv-$tsv_fail_mode.out"
 done
 
-for archive_fail_mode in copy publish; do
-    (
-        ARCHIVE_FAIL_MODE=$archive_fail_mode
-        export ARCHIVE_FAIL_MODE
-        # shellcheck disable=SC2329 # The child script invokes these exported functions.
-        cp() {
-            if [[ $ARCHIVE_FAIL_MODE == copy && ${1:-} == */results/debug/processed_xmls.tar.gz ]]; then
-                printf 'partial\n' > "$2"
-                echo "simulated archive copy failure" >&2
+(
+    # shellcheck disable=SC2329 # The child script invokes this exported function.
+    cp() {
+        if [[ ${1:-} == */results/debug/processed_xmls.tar.gz ]]; then
+            if [[ ${2:-} != */debug/processed_xmls_1.2.5-release.tar.gz ]]; then
+                echo "unexpected archive destination" >&2
                 return 1
             fi
-            command cp "$@"
-        }
-        # shellcheck disable=SC2329
-        mv() {
-            if [[ $ARCHIVE_FAIL_MODE == publish && ${1:-} == */debug/processed_xmls_1.2.5-release.tar.gz.tmp ]]; then
-                echo "simulated archive publish failure" >&2
-                return 1
-            fi
-            command mv "$@"
-        }
-        export -f cp mv
-        env -u TEAMCITY_VERSION TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.5
-    ) > "$work/archive-$archive_fail_mode.out" 2> "$work/archive-$archive_fail_mode.err"
-    check "archive $archive_fail_mode failure returns harness error" test "$?" -eq 2
-    archive_run_dir="$demo/results"
-    check "archive $archive_fail_mode failure is reported" grep -q \
-        'failed to .* debug archive for 1.2.5-release' "$work/archive-$archive_fail_mode.err"
-    check "archive $archive_fail_mode leaves no final or temporary archive" test \
-        ! -e "$archive_run_dir/debug/processed_xmls_1.2.5-release.tar.gz" -a \
-        ! -e "$archive_run_dir/debug/processed_xmls_1.2.5-release.tar.gz.tmp"
-done
+            printf 'partial\n' > "$2"
+            echo "simulated archive copy failure" >&2
+            return 1
+        fi
+        command cp "$@"
+    }
+    export -f cp
+    env -u TEAMCITY_VERSION TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.5
+) > "$work/archive-copy.out" 2> "$work/archive-copy.err"
+check "archive copy failure returns harness error" test "$?" -eq 2
+archive_run_dir="$demo/results"
+check "archive copy failure writes directly to the destination" grep -q \
+    'simulated archive copy failure' "$work/archive-copy.err"
+check "archive copy failure is reported" grep -q \
+    'failed to copy debug archive for 1.2.5-release' "$work/archive-copy.err"
+check "archive copy failure removes partial archive" test \
+    ! -e "$archive_run_dir/debug/processed_xmls_1.2.5-release.tar.gz"
 
 for summary_fail_mode in write publish; do
     (
