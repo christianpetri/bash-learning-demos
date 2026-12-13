@@ -351,7 +351,6 @@ demo-clean-test-report/
 
 ## See Also
 
-- [handoff.md](handoff.md) — Production readiness, integration checklist, and suggested structure
 - [container/README.md](container/README.md) — Test case format & how to add tests
 - [examples/README.md](examples/README.md) — Example structured results
 

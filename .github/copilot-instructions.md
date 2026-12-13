@@ -6,6 +6,6 @@
 - Inspect relevant source and tests before proposing or making changes. Run the
   smallest relevant validation and report what was run.
 - Do not add credentials, tokens, private data, or MCP secrets to the repository.
-- For work involving the real test-report integration, use the handoff as
-  unverified context and inspect both real repositories before drawing
-  conclusions.
+- For work involving the real test-report integration, inspect both real
+  repositories before drawing conclusions; do not infer production behavior
+  from the demo.
