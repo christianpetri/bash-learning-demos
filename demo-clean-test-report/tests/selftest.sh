@@ -22,6 +22,11 @@ report_matches_stdout() {
     tail -n +2 "$1" | cmp -s - "$2"
 }
 
+report_matches_expected() {
+    sed "s#results/${1##*/}/#results/<run>/#g" "$1/report.txt" |
+        cmp -s - "$ROOT/tests/expected-report.txt"
+}
+
 mkdir -p "$work/demo/container" || exit 1
 cp -R "$ROOT/lib" "$ROOT/examples" "$work/demo/" || exit 1
 tar -C "$ROOT/container" --exclude='./results' -cf - . |
@@ -80,6 +85,7 @@ check "formatted diff names the host diff" grep -Eq \
     '^1.2.3-release +Test_1.2.5_Fixed +fail +report_diff_1\.2\.3-release\.txt$' \
     "$run_dir/report_diff_1.2.3-release.txt"
 check "stdout matches saved report" report_matches_stdout "$work/stdout" "$run_dir/report.txt"
+check "report matches expected output" report_matches_expected "$run_dir"
 check "summary matches example" cmp -s "$ROOT/examples/summary.tsv" "$run_dir/data/summary.tsv"
 for version in 1.2.3-release 1.2.4-release 1.2.5-release; do
     check "$version host TSV matches example" cmp -s "$ROOT/examples/$version.tsv" "$run_dir/data/$version.tsv"
@@ -251,6 +257,34 @@ check "archive copy failure is reported" grep -q \
 check "archive copy failure removes partial archive" test \
     ! -e "$archive_run_dir/debug/processed_xmls_1.2.5-release.tar.gz"
 
+(
+    # shellcheck disable=SC2329 # The child script invokes these exported functions.
+    cp() {
+        if [[ ${1:-} == */results/debug/processed_xmls.tar.gz ]]; then
+            echo "simulated archive copy failure" >&2
+            return 1
+        fi
+        command cp "$@"
+    }
+    # shellcheck disable=SC2329
+    rm() {
+        if [[ ${1:-} == -f && ${2:-} == -- && ${3:-} == */data/1.2.5-release.tsv ]]; then
+            echo "simulated TSV cleanup failure" >&2
+            return 1
+        fi
+        command rm "$@"
+    }
+    export -f cp rm
+    env -u TEAMCITY_VERSION TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.5
+) > "$work/archive-cleanup.out" 2> "$work/archive-cleanup.err"
+check "failed TSV cleanup returns harness error" test "$?" -eq 2
+check "failed TSV cleanup is reported" grep -Fxq \
+    'failed to remove test results for 1.2.5-release' "$work/archive-cleanup.err"
+check "failed collection is not reported as passed" grep -q \
+    '^1.2.5-release  error$' "$work/archive-cleanup.out"
+check "failed collection is excluded from summary TSV" test \
+    "$(wc -l < "$demo/results/data/summary.tsv")" -eq 1
+
 for summary_fail_mode in write publish; do
     (
         SUMMARY_FAIL_MODE=$summary_fail_mode
@@ -304,7 +338,7 @@ check "diff write failure leaves no final TSV" test ! -e "$work/diff-write-failu
 (
     # shellcheck disable=SC2329 # The child script invokes this exported function.
     printf() {
-        if [[ ${1:-} == '%-*s  %-*s  %-*s  %s\n' && ${5:-} == Test_1.2.5_Fixed ]]; then
+        if [[ ${1:-} == '%s%*s  %s%*s  %s%*s  %s\n' && ${5:-} == Test_1.2.5_Fixed ]]; then
             echo "simulated diff table write failure" >&2
             return 1
         fi
@@ -405,7 +439,7 @@ for bad_case in unknown missing-diff wrong-artifact; do
 done
 
 mkdir -p "$work/bin"
-for cmd in bash basename cat chmod cp date diff dirname gzip mkdir mktemp mv realpath rm sort tail tar; do
+for cmd in bash basename cat chmod cp date diff dirname gzip mkdir mktemp mv realpath rm sort tail tar wc; do
     ln -s "$(command -v "$cmd")" "$work/bin/$cmd" || exit 1
 done
 env -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION PATH="$work/bin" bash "$demo/run_tests.sh" 1.2.4 \
@@ -507,11 +541,13 @@ failed_prefix=${mixed_failed%%results/*}
 check "report path aligns after longest status" test "${#header_prefix}" -eq "${#failed_prefix}"
 check "long status fits before report column" test "${#mixed_error}" -le "$(( ${#header_prefix} - 2 ))"
 
-TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.5 > "$work/stdout" 2> "$work/stderr"
+TEAMCITY_BUILD_ID=selftest TEAMCITY_VERSION=local bash "$demo/run_tests.sh" 1.2.5 > "$work/stdout" 2> "$work/stderr"
 rc=$?
 check "passing version returns exit code 0" test "$rc" -eq 0
 check "passing report is correct" grep -Fxq 'Summary: 1 passed' "$work/stdout"
 check "passing report omits status legend" test "$(grep -c '^Status:$' "$work/stdout" || :)" -eq 0
+check "TeamCity simulation prints build status" grep -Fxq \
+    "##teamcity[buildStatus text='1 passed']" "$work/stdout"
 
 mv "$demo/container/testcases/Test_Success/input.xml" "$work/success-input.xml"
 CONTAINER_RESULTS="$work/missing-input" bash "$demo/container/run_testcases.sh" 1.2.5-release \
@@ -543,6 +579,43 @@ check "TSV reader rejects short record" test "$?" -eq 1
 printf 'version\ttest\tstatus\tartifact' > "$f"
 tsv_read "$f"
 check "TSV reader rejects missing final newline" test "$?" -eq 1
+
+printf 'version\ttest\tstatus\tartifact\n1.2.5-release\tpassing\tpass\t\n1.2.5-release\tfailing\tfail\treport_diff_1.2.5-release.txt' > "$f"
+(
+    tail() { echo "simulated tail failure" >&2; return 1; }
+    if tsv_read "$f"; then
+        exit 1
+    fi
+    [[ $TSV_ERROR == "failed to read last byte" ]]
+) > "$work/tail-failure.out" 2> "$work/tail-failure.err"
+check "failed newline check rejects truncated results" test "$?" -eq 0
+
+if LC_ALL=C.UTF-8 bash -c '[[ ${#1} -eq 1 ]]' _ '界' 2>/dev/null; then
+    { tsv_header; tsv_row 1.2.5-release 'éé' pass ''; tsv_row 1.2.5-release '界' pass ''; \
+      tsv_row 1.2.5-release abcdefghijkl pass ''; } > "$f"
+    LC_ALL=C.UTF-8 bash -c 'source "$1"; f_format_tsv "$2"' _ \
+        "$ROOT/lib/test_functions.sh" "$f" > "$work/unicode-table.out"
+    check "Unicode TSV formatting succeeds" test "$?" -eq 0
+    unicode_accent=$(grep 'éé' "$work/unicode-table.out")
+    unicode_wide=$(grep '界' "$work/unicode-table.out")
+    unicode_ascii=$(grep 'abcdefghijkl' "$work/unicode-table.out")
+    accent_prefix=${unicode_accent%%pass*}
+    wide_prefix=${unicode_wide%%pass*}
+    ascii_prefix=${unicode_ascii%%pass*}
+    accent_width=$(LC_ALL=C.UTF-8 wc -L <<< "$accent_prefix")
+    wide_width=$(LC_ALL=C.UTF-8 wc -L <<< "$wide_prefix")
+    ascii_width=$(LC_ALL=C.UTF-8 wc -L <<< "$ascii_prefix")
+    check "accented test name aligns with ASCII name" test "$accent_width" -eq "$ascii_width"
+    check "wide test name aligns with ASCII name" test "$wide_width" -eq "$ascii_width"
+    LC_ALL=C.UTF-8 bash -c 'source "$1"; wc() { return 1; }; f_format_tsv "$2"' _ \
+        "$ROOT/lib/test_functions.sh" "$f" > "$work/width-failure.out" 2> "$work/width-failure.err"
+    check "failed width measurement returns an error" test "$?" -ne 0
+    check "failed width measurement is reported" grep -Fxq \
+        'failed to measure TSV field width' "$work/width-failure.err"
+    check "failed width measurement does not produce a table" test ! -s "$work/width-failure.out"
+else
+    echo "skip  Unicode alignment test (C.UTF-8 locale unavailable)"
+fi
 
 printf '\n'
 if (( fails )); then

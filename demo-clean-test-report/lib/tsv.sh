@@ -50,7 +50,7 @@ tsv_split() {
 # On success TSV_LINES holds the data records (still escaped; use tsv_split).
 # On failure returns 1 and sets TSV_ERROR.
 tsv_read() {
-    local file=$1 line n=${#TSV_COLUMNS[@]} header lineno=0 tabs tabs_found
+    local file=$1 line n=${#TSV_COLUMNS[@]} header last_byte lineno=0 tabs tabs_found
     local IFS=$'\t'
     TSV_LINES=(); TSV_ERROR=""
     header="${TSV_COLUMNS[*]}"
@@ -58,7 +58,8 @@ tsv_read() {
     if [[ ! -f $file ]]; then TSV_ERROR="missing file"; return 1; fi
     if [[ ! -r $file ]]; then TSV_ERROR="unreadable file"; return 1; fi
     if [[ ! -s $file ]]; then TSV_ERROR="empty file"; return 1; fi
-    if [[ -n $(tail -c1 "$file") ]]; then TSV_ERROR="no newline at end of file"; return 1; fi
+    if ! last_byte=$(tail -c1 "$file"); then TSV_ERROR="failed to read last byte"; return 1; fi
+    if [[ -n $last_byte ]]; then TSV_ERROR="no newline at end of file"; return 1; fi
 
     while IFS= read -r line; do
         lineno=$((lineno + 1))

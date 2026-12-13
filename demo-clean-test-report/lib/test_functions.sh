@@ -12,6 +12,7 @@
 source "$(dirname "${BASH_SOURCE[0]}")/tsv.sh"
 
 declare -A UPGRADE_FAILURES=()
+declare -A VERSION_FAILURES=()
 
 f_step() { printf '==> %s\n' "$*" >&2; }
 
@@ -155,17 +156,21 @@ f_clean() { local v=${1//[$'\t\r\n']/ }; printf '%s' "$v"; }
 
 # Format TSV file with aligned columns without requiring column(1).
 f_format_tsv() {
-    local file=$1 line field i
-    local -a widths=(7 4 6 8) fields=()
+    local file=$1 line field field_width i
+    local -a widths=(7 4 6) fields=() field_widths=()
     if ! tsv_read "$file"; then
         echo "invalid TSV $file: $TSV_ERROR" >&2
         return 1
     fi
     for line in "${TSV_LINES[@]}"; do
         tsv_split "$line"
-        for i in 0 1 2 3; do
+        for i in 0 1 2; do
             field=$(f_clean "${TSV_FIELDS[$i]}") || return 1
-            (( ${#field} > widths[i] )) && widths[i]=${#field}
+            if ! field_width=$(wc -L <<< "$field"); then
+                echo "failed to measure TSV field width" >&2
+                return 1
+            fi
+            (( field_width > widths[i] )) && widths[i]=$field_width
         done
     done
     printf '%-*s  %-*s  %-*s  %s\n' \
@@ -173,13 +178,22 @@ f_format_tsv() {
     for line in "${TSV_LINES[@]}"; do
         tsv_split "$line"
         fields=()
+        field_widths=()
         for i in 0 1 2 3; do
             field=$(f_clean "${TSV_FIELDS[$i]}") || return 1
             fields+=("$field")
+            if (( i < 3 )); then
+                if ! field_width=$(wc -L <<< "$field"); then
+                    echo "failed to measure TSV field width" >&2
+                    return 1
+                fi
+                field_widths+=("$field_width")
+            fi
         done
-        printf '%-*s  %-*s  %-*s  %s\n' \
-            "${widths[0]}" "${fields[0]}" "${widths[1]}" "${fields[1]}" \
-            "${widths[2]}" "${fields[2]}" "${fields[3]}" || return 1
+        printf '%s%*s  %s%*s  %s%*s  %s\n' \
+            "${fields[0]}" "$((widths[0] - field_widths[0]))" "" \
+            "${fields[1]}" "$((widths[1] - field_widths[1]))" "" \
+            "${fields[2]}" "$((widths[2] - field_widths[2]))" "" "${fields[3]}" || return 1
     done
 }
 
@@ -247,7 +261,8 @@ f_print_report() {
             vstatus=error
             vartifact=""
             report_error=1
-        elif ! f_validate_results "$version" "$RUN_DIR/data/$version.tsv"; then
+        elif [[ ${VERSION_FAILURES[$version]:-} == 1 ]] || \
+             ! f_validate_results "$version" "$RUN_DIR/data/$version.tsv"; then
             vstatus=error
             vartifact=""
             report_error=1

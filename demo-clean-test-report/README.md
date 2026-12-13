@@ -78,7 +78,8 @@ These fixtures simulate a regression and a subsequent fix.
 
 Requires Bash, GNU coreutils, diffutils (`diff`), GNU tar and gzip. A plain
 Bash + coreutils image is insufficient for unified diffs and `.tar.gz` archives.
-`column` is not required.
+`column` is not required. Use a UTF-8 locale for correct alignment of non-ASCII
+text in reports.
 
 ```bash
 ./run_tests.sh
@@ -283,6 +284,8 @@ The test runner will discover it automatically.
 ```
 
 Verifies the demo runs correctly and produces the expected report structure and exit codes.
+The expected report is in `tests/expected-report.txt`; `<run>` represents the
+generated run directory name.
 
 ```bash
 shellcheck -x -P SCRIPTDIR run_tests.sh lib/*.sh container/*.sh tests/selftest.sh
@@ -304,6 +307,16 @@ results/debug/
 Choose "even if build failed" to keep failure diffs. The script exits non-zero on failures,
 which fails the build step. `TEAMCITY_BUILD_ID` selects `results/` as the output
 directory; `TEAMCITY_VERSION` enables the `##teamcity[buildStatus ...]` message.
+
+To simulate TeamCity locally from this directory:
+
+```bash
+TEAMCITY_BUILD_ID=local TEAMCITY_VERSION=local ./run_tests.sh 1.2.3 1.2.5
+```
+
+This simulates the output behavior only; it does not connect to TeamCity.
+**Warning:** TeamCity mode removes known generated artifacts from `results/`
+before the run. Use a disposable checkout if those files must be kept.
 
 ## Layout
 

@@ -99,17 +99,20 @@ for version in "${VERSIONS[@]}"; do
     fi
     if ! f_setup_container; then
         echo "error: container setup failed for $version" >&2
+        VERSION_FAILURES["$version"]=1
         harness_error=1
         continue
     fi
     if ! f_run_testcases "$version"; then
         echo "error: f_run_testcases failed for $version" >&2
+        VERSION_FAILURES["$version"]=1
         harness_error=1
         continue
     fi
     if ! f_report "$version"; then
         echo "error: f_report failed for $version" >&2
-        rm -f "$RUN_DIR/data/$version.tsv"
+        VERSION_FAILURES["$version"]=1
+        rm -f -- "$RUN_DIR/data/$version.tsv" || echo "failed to remove test results for $version" >&2
         harness_error=1
     fi
 done

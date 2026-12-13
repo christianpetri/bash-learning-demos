@@ -1,6 +1,16 @@
-version  status  report
-1.2.3    failed  results/report_diff_1.2.3.txt
-1.2.4    failed  results/report_diff_1.2.4.txt
-1.2.5    passed
+version        status  report
+1.2.3-release  failed  results/<run>/report_diff_1.2.3-release.txt
+1.2.4-release  failed  results/<run>/report_diff_1.2.4-release.txt
+1.2.5-release  passed
 
 Summary: 1 passed, 2 failed
+
+Status:
+  passed         All tests for this version passed.
+  failed         One or more tests for this version failed; see diff report.
+
+─────────────────────────────────────
+Artifacts:
+  data/          Test results in TSV (tab-separated values) format
+  debug/         Input and processed XML archives for manual inspection
+  report_diff_*  Unified diffs for failed tests (optional - only present when tests failed)
