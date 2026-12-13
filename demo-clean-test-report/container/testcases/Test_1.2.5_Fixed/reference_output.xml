@@ -6,26 +6,26 @@
     <status>CONFIRMED</status>
     <priority>HIGH</priority>
     <customer_id>CUST-001</customer_id>
-    <customer_name>ACME Corporation</customer_name>
-    <customer_email>orders@acmecorp.com</customer_email>
+    <customer_name>Example Corporation</customer_name>
+    <customer_email>orders@example.com</customer_email>
   </header>
 
   <billing_address>
-    <street_line_1>123 Business Avenue</street_line_1>
-    <city>New York</city>
+    <street_line_1>100 Example Road</street_line_1>
+    <city>Example City</city>
     <state>NY</state>
-    <zip_code>10001</zip_code>
+    <zip_code>00000</zip_code>
     <country>United States</country>
-    <billing_contact>John Smith</billing_contact>
+    <billing_contact>Example Billing Contact</billing_contact>
   </billing_address>
 
   <shipping_address>
-    <street_line_1>456 Industrial Park</street_line_1>
-    <city>Newark</city>
+    <street_line_1>200 Sample Avenue</street_line_1>
+    <city>Sample City</city>
     <state>NJ</state>
-    <zip_code>07102</zip_code>
+    <zip_code>00000</zip_code>
     <country>United States</country>
-    <shipping_contact>Jane Doe</shipping_contact>
+    <shipping_contact>Example Shipping Contact</shipping_contact>
     <shipping_method>EXPRESS</shipping_method>
     <estimated_delivery>2026-12-14</estimated_delivery>
   </shipping_address>
@@ -63,7 +63,7 @@
 
   <approvals>
     <sales_rep_id>SALES-001</sales_rep_id>
-    <sales_rep_name>Alice Johnson</sales_rep_name>
+    <sales_rep_name>Example Sales Representative</sales_rep_name>
     <verified>true</verified>
   </approvals>
 </purchase_order>

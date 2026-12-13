@@ -4,6 +4,15 @@ This repository contains three small, standalone Bash projects for learning to
 read unified diffs, producing useful XML test reports, and measuring script
 timings.
 
+## Important note
+
+This repository is for educational reference. It was created with assistance
+from an LLM, so examples and explanations may contain errors or be incomplete.
+Verify them before relying on them.
+
+This repository is released under the Unlicense. See [LICENSE](LICENSE) for
+the terms. The examples are educational and are provided without warranty.
+
 ## Projects
 
 ### [Unified diff guide](./diff-notation-explained/README.md)

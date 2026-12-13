@@ -7,31 +7,31 @@
     <status>PENDING</status>
     <priority>HIGH</priority>
     <customer_id>CUST-001</customer_id>
-    <customer_name>ACME Corporation</customer_name>
-    <customer_email>orders@acmecorp.com</customer_email>
+    <customer_name>Example Corporation</customer_name>
+    <customer_email>orders@example.com</customer_email>
     <customer_phone>+1-555-0123</customer_phone>
   </header>
 
   <billing_address>
-    <street_line_1>123 Business Avenue</street_line_1>
+    <street_line_1>100 Example Road</street_line_1>
     <street_line_2>Suite 500</street_line_2>
-    <city>New York</city>
+    <city>Example City</city>
     <state>NY</state>
-    <zip_code>10001</zip_code>
+    <zip_code>00000</zip_code>
     <country>United States</country>
-    <billing_contact>John Smith</billing_contact>
+    <billing_contact>Example Billing Contact</billing_contact>
     <billing_phone>+1-555-0100</billing_phone>
-    <billing_email>john.smith@acmecorp.com</billing_email>
+    <billing_email>billing@example.com</billing_email>
   </billing_address>
 
   <shipping_address>
-    <street_line_1>456 Industrial Park</street_line_1>
+    <street_line_1>200 Sample Avenue</street_line_1>
     <street_line_2>Building C</street_line_2>
-    <city>Newark</city>
+    <city>Sample City</city>
     <state>NJ</state>
-    <zip_code>07102</zip_code>
+    <zip_code>00000</zip_code>
     <country>United States</country>
-    <shipping_contact>Jane Doe</shipping_contact>
+    <shipping_contact>Example Shipping Contact</shipping_contact>
     <shipping_phone>+1-555-0200</shipping_phone>
     <shipping_method>STANDARD</shipping_method>
     <estimated_delivery>2026-12-18</estimated_delivery>
@@ -96,8 +96,8 @@
   <payment_info>
     <payment_method>CREDIT_CARD</payment_method>
     <card_type>VISA</card_type>
-    <card_last_four>4567</card_last_four>
-    <cardholder_name>John Smith</cardholder_name>
+    <card_last_four>0000</card_last_four>
+    <cardholder_name>Example Billing Contact</cardholder_name>
     <billing_cycle>MONTHLY</billing_cycle>
     <payment_terms>NET_30</payment_terms>
     <po_number>PO-ACME-2026-456</po_number>
@@ -121,7 +121,7 @@
 
   <approvals>
     <sales_rep_id>SALES-001</sales_rep_id>
-    <sales_rep_name>Alice Johnson</sales_rep_name>
+    <sales_rep_name>Example Sales Representative</sales_rep_name>
     <approval_date>2026-12-11</approval_date>
     <approval_time>14:28:00Z</approval_time>
     <verified>true</verified>
