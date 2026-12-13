@@ -237,8 +237,8 @@ f_validate_results() {
 # Generates final report and summary from all per-version TSVs.
 # All report generation happens on the host (locally), not in the container.
 f_print_report() {
-    local version vstatus vartifact width report="" formatted_row summary rows=() valid_versions=()
-    local vpassed=0 vfailed=0 verror=0 report_error=0
+    local version vstatus vartifact width status_width=6 report="" formatted_row summary rows=() valid_versions=()
+    local vpassed=0 vfailed=0 verror=0 report_error=0 has_run_error=0 has_upgrade_error=0
     local summary_tmp="$RUN_DIR/data/summary.tsv.tmp"
 
     # Build version status lines
@@ -262,8 +262,12 @@ f_print_report() {
             error)  verror=$((verror + 1)) ;;
         esac
         if [[ ${UPGRADE_FAILURES[$version]:-} == 1 ]]; then
-            vstatus="error (upgrade failed)"
+            vstatus="upgrade error"
+            has_upgrade_error=1
+        elif [[ $vstatus == error ]]; then
+            has_run_error=1
         fi
+        (( ${#vstatus} > status_width )) && status_width=${#vstatus}
         rows+=("$version"$'\t'"$vstatus"$'\t'"$vartifact")
     done
 
@@ -286,7 +290,7 @@ f_print_report() {
     # Format final report
     width=7
     for version in "${VERSIONS[@]}"; do (( ${#version} > width )) && width=${#version}; done
-    if ! report=$(printf '%-*s  %-6s  %s' "$width" version status report); then
+    if ! report=$(printf '%-*s  %-*s  %s' "$width" version "$status_width" status report); then
         echo "failed to format final report header" >&2
         return 2
     fi
@@ -294,7 +298,7 @@ f_print_report() {
     for line in "${rows[@]}"; do
         IFS=$'\t' read -r version vstatus vartifact <<< "$line"
         if [[ -n $vartifact ]]; then
-            if ! formatted_row=$(printf '%-*s  %-6s  %s' "$width" "$version" "$vstatus" "$vartifact"); then
+            if ! formatted_row=$(printf '%-*s  %-*s  %s' "$width" "$version" "$status_width" "$vstatus" "$vartifact"); then
                 echo "failed to format final report for $version" >&2
                 return 2
             fi
@@ -306,9 +310,25 @@ f_print_report() {
         fi
         report+="$formatted_row"$'\n'
     done
-    summary="$vpassed passed, $vfailed failed"
+    summary="$vpassed passed"
+    (( vfailed )) && summary+=", $vfailed failed"
     (( verror )) && summary+=", $verror error"
     report+=$'\n'"Summary: $summary"
+    if (( vfailed || has_run_error || has_upgrade_error )); then
+        report+=$'\n\n'"Status:"
+        if (( vpassed )); then
+            report+=$'\n'"  passed         All tests for this version passed."
+        fi
+        if (( vfailed )); then
+            report+=$'\n'"  failed         One or more tests for this version failed; see diff report."
+        fi
+        if (( has_run_error )); then
+            report+=$'\n'"  error          Test run or result collection error; see logs."
+        fi
+        if (( has_upgrade_error )); then
+            report+=$'\n'"  upgrade error  Upgrade failed; tests for this version were not run. See logs."
+        fi
+    fi
     report+=$'\n\n'"─────────────────────────────────────"
     report+=$'\n'"Artifacts:"
     report+=$'\n'"  data/          Test results in TSV (tab-separated values) format"

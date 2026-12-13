@@ -8,6 +8,18 @@ This repository contains versioned XML test fixtures and comparison reports betw
 - Removing empty directories under the active results directory after a run is
   intentional, including empty directories not created by the harness.
 
+## Bash Function Arguments
+
+- `$1` is the first argument. Unquoted, it can undergo word splitting and
+  filename expansion.
+- `"$1"` preserves the argument as one value, including spaces or an empty
+  string. Quote expansions by default, especially when passing paths.
+- `"${1}"` is equivalent to `"$1"`; braces make the variable boundary explicit.
+  Use braces for positional arguments beyond nine: `"${10}"` is argument ten,
+  while `"$10"` is argument one followed by `0`.
+- In a Bash scalar assignment such as `local version=$1`, word splitting and
+  filename expansion do not occur. `local version="$1"` is also valid.
+
 ## Diff Report Format
 All test results are concatenated into a single text file with the following structure.
 

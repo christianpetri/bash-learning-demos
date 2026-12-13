@@ -35,7 +35,9 @@ Summary: 1 passed, 2 failed
 
 **Key properties:**
 - `passed`: all tests passed | `failed`: at least one test failed | `error`: harness problem
+- When failures or errors occur, a status legend explains the statuses present.
 - The summary counts **versions**. Per-test results are in `results/run_TIMESTAMP/data/summary.tsv` (one row per test).
+- The summary omits the failed count when no versions failed.
 - Harness errors are counted separately from test failures.
 - Failing tests and their diffs are listed in `report_diff_<version>.txt`.
 - The container uses `report_diff.txt`; the host renames it to
@@ -177,10 +179,14 @@ is written atomically.
 
 **Exit codes:**
 - `0` — all versions passed
-- `1` — at least one test failed
-- `2` — harness error (upgrade, container setup, test run, or results copy failed).
-  Per-version errors are reported separately, and remaining versions still run.
-  If an upgrade fails, its tests are skipped and the report says `error (upgrade failed)`.
+- `1` — at least one test failed and no harness error occurred
+- `2` — a harness error occurred (for example, upgrade, container setup, test
+  run, or results copy failed), even if tests also failed. Per-version errors
+  are reported separately, and remaining versions still run. If an upgrade
+  fails, its tests are skipped and the report says `upgrade error`.
+
+TeamCity's exit-code failure condition treats both nonzero codes as failures;
+use the report or additional TeamCity integration to distinguish their causes.
 
 The demo simulates a Docker image-pull failure for version `1.2.6` by default,
 without contacting Docker. To target a different version:
@@ -332,6 +338,7 @@ demo-clean-test-report/
 
 ## See Also
 
+- [handoff.md](handoff.md) — Production readiness, integration checklist, and suggested structure
 - [container/README.md](container/README.md) — Test case format & how to add tests
 - [examples/README.md](examples/README.md) — Example structured results
 

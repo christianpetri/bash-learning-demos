@@ -318,7 +318,13 @@ check "diff table write failure returns harness error" test "$?" -eq 2
 check "diff table write failure is reported" grep -Fxq \
     'failed to format diff report for 1.2.3-release' "$work/table-write.err"
 check "diff table write failure appears in summary" grep -Fxq \
-    'Summary: 1 passed, 0 failed, 1 error' "$work/table-write.out"
+    'Summary: 1 passed, 1 error' "$work/table-write.out"
+check "run error appears in status legend" grep -Fxq \
+    '  error          Test run or result collection error; see logs.' "$work/table-write.out"
+check "passed appears in legend when an error also occurred" grep -Fxq \
+    '  passed         All tests for this version passed.' "$work/table-write.out"
+check "absent statuses are omitted from run error legend" test \
+    "$(grep -cE '^  (failed|upgrade error) ' "$work/table-write.out" || :)" -eq 0
 table_run_dir=$(sed -n 's/^Results saved to: //p' "$work/table-write.err")
 check "incomplete diff report is not published" test ! -e "$table_run_dir/report_diff_1.2.3-release.txt"
 check "temporary incomplete diff is removed" test ! -e "$table_run_dir/report_diff_1.2.3-release.txt.tmp"
@@ -330,7 +336,7 @@ for report_version in 1.2.3 1.2.5; do
         # shellcheck disable=SC2329 # The child script invokes this exported function.
         printf() {
             if [[ ${3:-} == "$TARGET_VERSION" ]] &&
-                [[ ${1:-} == '%-*s  %s' || ${1:-} == '%-*s  %-6s  %s' ]]; then
+                [[ ${1:-} == '%-*s  %s' || ${1:-} == '%-*s  %-*s  %s' ]]; then
                 echo "simulated final report formatting failure" >&2
                 return 1
             fi
@@ -370,9 +376,9 @@ printf 'not a valid TSV\n' > "$work/malformed/data/1.2.5-release.tsv"
     f_print_report
 ) > "$work/malformed.out" 2> "$work/malformed.err"
 rc=$?
-check "malformed results return harness error" test "$rc" -eq 2
+check "malformed results return internal harness error" test "$rc" -eq 2
 check "malformed results are not reported as passed" grep -q '^1.2.5-release  error' "$work/malformed.out"
-check "harness errors are counted separately" grep -Fxq 'Summary: 0 passed, 0 failed, 1 error' "$work/malformed.out"
+check "harness errors are counted separately" grep -Fxq 'Summary: 0 passed, 1 error' "$work/malformed.out"
 
 for bad_case in unknown missing-diff wrong-artifact; do
     {
@@ -395,7 +401,7 @@ for bad_case in unknown missing-diff wrong-artifact; do
         source "$demo/lib/test_functions.sh"
         f_print_report
     ) > "$work/malformed.out" 2> "$work/malformed.err"
-    check "$bad_case results return harness error" test "$?" -eq 2
+    check "$bad_case results return internal harness error" test "$?" -eq 2
 done
 
 mkdir -p "$work/bin"
@@ -427,7 +433,7 @@ rc=$?
 check "container setup failure returns harness error" test "$rc" -eq 2
 check "container setup failure appears in report" grep -q '^1.2.4-release  error' "$work/setup.out"
 check "later version runs after setup failure" grep -q '^1.2.5-release  passed' "$work/setup.out"
-check "setup failure is counted separately" grep -Fxq 'Summary: 1 passed, 0 failed, 1 error' "$work/setup.out"
+check "setup failure is counted separately" grep -Fxq 'Summary: 1 passed, 1 error' "$work/setup.out"
 setup_run_dir=$(sed -n 's/^Results saved to: //p' "$work/setup.err")
 check "setup failure report is saved" report_matches_stdout "$work/setup.out" "$setup_run_dir/report.txt"
 
@@ -462,10 +468,10 @@ rc=$?
 check "upgrade failure returns harness error" test "$rc" -eq 2
 check "docker pull failure is reported" grep -Fxq \
     'error: docker pull failed for app:1.2.4-release' "$work/upgrade.err"
-check "upgrade failure reason appears in report" grep -Fxq '1.2.4-release  error (upgrade failed)' "$work/upgrade.out"
+check "upgrade failure reason appears in report" grep -Fxq '1.2.4-release  upgrade error' "$work/upgrade.out"
 check "failed upgrade skips its tests" test "$(grep -c 'f_run_testcases:.*1.2.4-release' "$work/upgrade.err" || :)" -eq 0
 check "later version runs after upgrade failure" grep -q '^1.2.5-release  passed' "$work/upgrade.out"
-check "upgrade failure is counted separately" grep -Fxq 'Summary: 1 passed, 0 failed, 1 error' "$work/upgrade.out"
+check "upgrade failure is counted separately" grep -Fxq 'Summary: 1 passed, 1 error' "$work/upgrade.out"
 upgrade_run_dir=$(sed -n 's/^Results saved to: //p' "$work/upgrade.err")
 check "upgrade failure report is saved" report_matches_stdout "$work/upgrade.out" "$upgrade_run_dir/report.txt"
 
@@ -476,14 +482,36 @@ check "1.2.6 image pull failure returns harness error" test "$rc" -eq 2
 check "1.2.6 image pull failure is reported" grep -Fxq \
     'error: docker pull failed for app:1.2.6-release' "$work/default-upgrade.err"
 check "1.2.6 failed upgrade is reported" grep -Fxq \
-    '1.2.6-release  error (upgrade failed)' "$work/default-upgrade.out"
+    '1.2.6-release  upgrade error' "$work/default-upgrade.out"
 check "later version runs after 1.2.6 image pull failure" \
     grep -q '^1.2.5-release  passed' "$work/default-upgrade.out"
+
+env -u DEMO_DOCKER_PULL_FAIL_VERSION -u TEAMCITY_BUILD_ID -u TEAMCITY_VERSION \
+    bash "$demo/run_tests.sh" 1.2.3 1.2.6 > "$work/mixed.out" 2> "$work/mixed.err"
+check "harness error takes precedence over test failure" test "$?" -eq 2
+check "mixed failures appear in summary" grep -Fxq \
+    'Summary: 0 passed, 1 failed, 1 error' "$work/mixed.out"
+check "status legend explains test failures" grep -Fxq \
+    '  failed         One or more tests for this version failed; see diff report.' "$work/mixed.out"
+check "status legend explains upgrade errors" grep -Fxq \
+    '  upgrade error  Upgrade failed; tests for this version were not run. See logs.' "$work/mixed.out"
+check "absent run error is omitted from status legend" test \
+    "$(grep -c '^  error ' "$work/mixed.out" || :)" -eq 0
+check "absent passed status is omitted from legend" test \
+    "$(grep -c '^  passed ' "$work/mixed.out" || :)" -eq 0
+mixed_header=$(grep '^version ' "$work/mixed.out")
+mixed_failed=$(grep '^1.2.3-release ' "$work/mixed.out")
+mixed_error=$(grep '^1.2.6-release ' "$work/mixed.out")
+header_prefix=${mixed_header%%report}
+failed_prefix=${mixed_failed%%results/*}
+check "report path aligns after longest status" test "${#header_prefix}" -eq "${#failed_prefix}"
+check "long status fits before report column" test "${#mixed_error}" -le "$(( ${#header_prefix} - 2 ))"
 
 TEAMCITY_BUILD_ID=selftest bash "$demo/run_tests.sh" 1.2.5 > "$work/stdout" 2> "$work/stderr"
 rc=$?
 check "passing version returns exit code 0" test "$rc" -eq 0
-check "passing report is correct" grep -q '^Summary: 1 passed, 0 failed$' "$work/stdout"
+check "passing report is correct" grep -Fxq 'Summary: 1 passed' "$work/stdout"
+check "passing report omits status legend" test "$(grep -c '^Status:$' "$work/stdout" || :)" -eq 0
 
 mv "$demo/container/testcases/Test_Success/input.xml" "$work/success-input.xml"
 CONTAINER_RESULTS="$work/missing-input" bash "$demo/container/run_testcases.sh" 1.2.5-release \

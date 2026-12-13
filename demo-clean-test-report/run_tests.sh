@@ -2,7 +2,7 @@
 # Starts the app, then per version: upgrade, run test cases, fetch results.
 # The final report goes to stdout (and results/report.txt); step logs go to stderr.
 # Artifacts (results/): report.txt, summary.tsv, report_diff_<version>_vs_baseline_<baseline>.txt.
-# Exit code: 0 all passed, 1 some test failed, 2 harness error (upgrade/tests/results).
+# Exit code: 0 all passed, 1 test failure, 2 harness error.
 #
 # Usage: run_tests.sh [snapshot|release] <versions>...
 #   run_tests.sh 1.2.3 1.2.4                → test 1.2.3-release, 1.2.4-release
