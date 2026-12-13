@@ -13,7 +13,7 @@ or start a container.
 
 ## Why no timing wrappers?
 
-Wrapping every step with `START … / EnD …` lines:
+Wrapping every step with `START … / END …` lines:
 
 - adds a lot of noise and buries the real test output and diffs,
 - makes debugging harder,
@@ -22,19 +22,34 @@ Wrapping every step with `START … / EnD …` lines:
 
 ## The Final Report
 
-One line per version, aligned columns, fixed vocabulary, artifact path only when needed:
+For `./run_tests.sh 1.2.3 1.2.4 1.2.5 1.2.6`, the final report looks like:
 
 ```
-version        status  report
-1.2.3-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.3-release.txt
-1.2.4-release  failed  results/run_20261211_190610_AbCdEf/report_diff_1.2.4-release.txt
+version        status         report
+1.2.3-release  failed         results/run_20261211_190610_AbCdEf/report_diff_1.2.3-release.txt
+1.2.4-release  failed         results/run_20261211_190610_AbCdEf/report_diff_1.2.4-release.txt
 1.2.5-release  passed
+1.2.6-release  upgrade error
 
-Summary: 1 passed, 2 failed
+Summary: 1 passed, 2 failed, 1 error
+
+Status:
+  passed         All tests for this version passed.
+  failed         One or more tests for this version failed; see diff report.
+  upgrade error  Upgrade failed; tests for this version were not run. See logs.
+
+─────────────────────────────────────
+Artifacts:
+  data/          Test results in TSV (tab-separated values) format
+  debug/         Input and processed XML archives for manual inspection
+  report_diff_*  Unified diffs for failed tests (optional - only present when tests failed)
 ```
 
 **Key properties:**
-- `passed`: all tests passed | `failed`: at least one test failed | `error`: harness problem
+- `passed`: all tests passed.
+- `failed`: at least one test failed.
+- `error`: a per-version setup, test run, or result collection problem occurred.
+- `upgrade error`: the upgrade failed and tests for that version were not run.
 - When failures or errors occur, a status legend explains the statuses present.
 - The summary counts **versions**. Per-test results are in `results/run_TIMESTAMP/data/summary.tsv` (one row per test).
 - The summary omits the failed count when no versions failed.
@@ -172,11 +187,13 @@ f_setup_app                # load the app config into the DB (once)
 
 **Output streams:**
 - **stderr**: Step logs (`==> f_upgrade_app: ...`), warnings, errors
-- **stdout**: Only the final report (clean, no noise)
+- **stdout**: The final report; when `TEAMCITY_VERSION` is set, also a TeamCity
+  build-status service message.
 
-Use `./run_tests.sh 2>/dev/null` to display only the report, or
-`./run_tests.sh > report.txt` to capture stdout. The report in the run directory
-is written atomically.
+With `TEAMCITY_VERSION` unset, use `./run_tests.sh 2>/dev/null` to display only
+the report, or `./run_tests.sh > report.txt` to capture stdout. The report in
+the run directory is written atomically. Redirecting stderr also hides error
+details.
 
 **Exit codes:**
 - `0` — all versions passed
@@ -184,7 +201,9 @@ is written atomically.
 - `2` — a harness error occurred (for example, upgrade, container setup, test
   run, or results copy failed), even if tests also failed. Per-version errors
   are reported separately, and remaining versions still run. If an upgrade
-  fails, its tests are skipped and the report says `upgrade error`.
+  fails, its tests are skipped and the report says `upgrade error`. Shared
+  startup or setup errors stop the run before the per-version loop; errors
+  before or during report generation may leave no final report.
 
 TeamCity's exit-code failure condition treats both nonzero codes as failures;
 use the report or additional TeamCity integration to distinguish their causes.
